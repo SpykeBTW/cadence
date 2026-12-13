@@ -1,0 +1,31 @@
+{
+  "name": "cadence-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "gen:api": "openapi-typescript ./openapi.json -o ./src/api/generated.ts"
+  },
+  "dependencies": {
+    "@kobalte/core": "^2.1.0",
+    "@solidjs/web": "^2.0.5",
+    "dexie": "^4.4.7",
+    "echarts": "^6.1.0",
+    "solid-js": "^2.0.5"
+  },
+  "devDependencies": {
+    "@solidjs/vite-plugin": "^3.0.1",
+    "@tailwindcss/vite": "^4.3.5",
+    "fake-indexeddb": "^6.2.5",
+    "openapi-typescript": "^7.13.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.8.3",
+    "vite": "^8.4.2",
+    "vite-plugin-pwa": "^2.0.0",
+    "vitest": "^4.1.12"
+  }
+}
