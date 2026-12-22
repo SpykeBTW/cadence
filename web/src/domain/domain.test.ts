@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { computeConversionByCategory, computeFrequencyTrend } from './analytics';
+import {
+  computeConversionByCategory,
+  computeFrequencyTrend,
+  computeWeekdayHourHeatmap,
+  resolveWeekdayHourInTz,
+} from './analytics';
 import { computeStreaks, formatDurationCompact } from './streaks';
 import { DAY_MS, HOUR_MS, type LogEntry, type Tag, type TagCategory } from './types';
 import { uuidv7 } from './uuidv7';
@@ -160,5 +165,54 @@ describe('analytics', () => {
     expect(last.urges).toBe(1);
     expect(last.relapses).toBe(0);
     expect(last.rollingAvg7d).toBeCloseTo(3 / 7, 2);
+  });
+
+  it('resolves 7x24 heatmap cells in each entry stored IANA timezone and filters by mode', () => {
+    // 2026-12-14 is a Monday (UTC 01:30)
+    const monUtc0130 = Date.UTC(2026, 11, 14, 1, 30, 0);
+    // Same instant in America/New_York (EST, UTC-5) is Sunday 20:30
+    expect(resolveWeekdayHourInTz(monUtc0130, 'UTC')).toEqual({ dayIndex: 0, hour: 1 });
+    expect(resolveWeekdayHourInTz(monUtc0130, 'America/New_York')).toEqual({
+      dayIndex: 6,
+      hour: 20,
+    });
+    // Same instant in Asia/Tokyo (JST, UTC+9) is Monday 10:30
+    expect(resolveWeekdayHourInTz(monUtc0130, 'Asia/Tokyo')).toEqual({ dayIndex: 0, hour: 10 });
+
+    // DST check: 2026-07-06 01:30 UTC is Sunday 21:30 in America/New_York (EDT, UTC-4)
+    const summerUtc = Date.UTC(2026, 6, 6, 1, 30, 0);
+    expect(resolveWeekdayHourInTz(summerUtc, 'America/New_York')).toEqual({
+      dayIndex: 6,
+      hour: 21,
+    });
+
+    const entries: LogEntry[] = [
+      { ...mkEntry('h1', 'urge', 0, []), occurredAt: monUtc0130, occurredTz: 'UTC' },
+      {
+        ...mkEntry('h2', 'relapse', 0, []),
+        occurredAt: monUtc0130,
+        occurredTz: 'America/New_York',
+      },
+      {
+        ...mkEntry('h3', 'relapse', 0, [], now - 10), // soft-deleted -> excluded
+        occurredAt: monUtc0130,
+        occurredTz: 'Asia/Tokyo',
+      },
+    ];
+
+    const allMap = computeWeekdayHourHeatmap(entries, 'all');
+    expect(allMap.cells).toHaveLength(168);
+    expect(allMap.totalMatched).toBe(2);
+    expect(allMap.cells[0 * 24 + 1].urges).toBe(1);
+    expect(allMap.cells[6 * 24 + 20].relapses).toBe(1);
+    expect(allMap.cells[0 * 24 + 10].value).toBe(0);
+
+    const urgeOnly = computeWeekdayHourHeatmap(entries, 'urge');
+    expect(urgeOnly.totalMatched).toBe(1);
+    expect(urgeOnly.peakCell).toMatchObject({ dayIndex: 0, hour: 1, value: 1 });
+
+    const relapseOnly = computeWeekdayHourHeatmap(entries, 'relapse');
+    expect(relapseOnly.totalMatched).toBe(1);
+    expect(relapseOnly.peakCell).toMatchObject({ dayIndex: 6, hour: 20, value: 1 });
   });
 });

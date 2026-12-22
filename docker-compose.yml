@@ -1,0 +1,18 @@
+services:
+  cadence:
+    build: .
+    container_name: cadence
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      # Generate with: docker compose run --rm cadence hash-password "your-strong-password"
+      APP_PASSWORD_HASH: "${APP_PASSWORD_HASH:-}"
+      CADENCE_BIND: "0.0.0.0:8080"
+      CADENCE_DB_URL: "sqlite:///data/cadence.db?mode=rwc"
+      CADENCE_BACKUP_DIR: "/backups"
+      CADENCE_BACKUP_INTERVAL_HOURS: "${CADENCE_BACKUP_INTERVAL_HOURS:-24}"
+      CADENCE_BACKUP_RETENTION: "${CADENCE_BACKUP_RETENTION:-7}"
+    volumes:
+      - ./data:/data
+      - ./backups:/backups

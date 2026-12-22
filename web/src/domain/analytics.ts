@@ -267,3 +267,119 @@ export function computeConversionByCategory(
     return (ca?.sortOrder ?? 9999) - (cb?.sortOrder ?? 9999);
   });
 }
+
+// ---------------------------------------------------------------------------
+// Day-of-Week × Hour-of-Day Heatmap (Phase 2, Spec §2.5)
+// ---------------------------------------------------------------------------
+
+export type HeatmapMode = 'all' | 'urge' | 'relapse';
+
+export const HEATMAP_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
+
+export const HEATMAP_HOURS: readonly string[] = Array.from({ length: 24 }, (_, h) =>
+  String(h).padStart(2, '0'),
+);
+
+const WEEKDAY_TO_INDEX: Record<string, number> = {
+  Mon: 0,
+  Tue: 1,
+  Wed: 2,
+  Thu: 3,
+  Fri: 4,
+  Sat: 5,
+  Sun: 6,
+};
+
+export interface HeatmapCell {
+  /** 0 = Mon .. 6 = Sun */
+  dayIndex: number;
+  /** 0..23 */
+  hour: number;
+  urges: number;
+  relapses: number;
+  /** Count matching the selected HeatmapMode */
+  value: number;
+}
+
+export interface HeatmapData {
+  cells: HeatmapCell[];
+  maxValue: number;
+  totalMatched: number;
+  peakCell: HeatmapCell | null;
+}
+
+/**
+ * Resolves a UTC epoch timestamp to local weekday index (Mon=0..Sun=6) and hour (0..23)
+ * in the provided IANA timezone so DST transitions and travel stay accurate.
+ */
+export function resolveWeekdayHourInTz(
+  utcMs: number,
+  timeZone?: string,
+): { dayIndex: number; hour: number } {
+  try {
+    const formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone: timeZone || undefined,
+      weekday: 'short',
+      hour: '2-digit',
+      hourCycle: 'h23',
+    });
+    const parts = formatter.formatToParts(new Date(utcMs));
+    const weekdayPart = parts.find((p) => p.type === 'weekday')?.value ?? '';
+    const hourPart = parts.find((p) => p.type === 'hour')?.value ?? '0';
+    const dayIndex = WEEKDAY_TO_INDEX[weekdayPart];
+    const hour = Number.parseInt(hourPart, 10) % 24;
+    if (dayIndex !== undefined && Number.isFinite(hour) && hour >= 0 && hour < 24) {
+      return { dayIndex, hour };
+    }
+  } catch {
+    // Fallback below on invalid IANA timezone string
+  }
+
+  const dt = new Date(utcMs);
+  // getUTCDay: 0=Sun..6=Sat -> convert to Mon=0..Sun=6
+  const dayIndex = (dt.getUTCDay() + 6) % 7;
+  const hour = dt.getUTCHours();
+  return { dayIndex, hour };
+}
+
+/**
+ * Builds a complete 7×24 (168-cell) heatmap resolved in each entry's stored `occurredTz`.
+ */
+export function computeWeekdayHourHeatmap(
+  entries: ReadonlyArray<LogEntry>,
+  mode: HeatmapMode = 'all',
+): HeatmapData {
+  const cells: HeatmapCell[] = [];
+  for (let dayIndex = 0; dayIndex < 7; dayIndex++) {
+    for (let hour = 0; hour < 24; hour++) {
+      cells.push({ dayIndex, hour, urges: 0, relapses: 0, value: 0 });
+    }
+  }
+
+  for (const entry of entries) {
+    if (entry.deletedAt !== null) continue;
+    const { dayIndex, hour } = resolveWeekdayHourInTz(entry.occurredAt, entry.occurredTz);
+    const cell = cells[dayIndex * 24 + hour];
+    if (entry.entryType === 'urge') {
+      cell.urges += 1;
+    } else {
+      cell.relapses += 1;
+    }
+  }
+
+  let maxValue = 0;
+  let totalMatched = 0;
+  let peakCell: HeatmapCell | null = null;
+
+  for (const cell of cells) {
+    cell.value =
+      mode === 'urge' ? cell.urges : mode === 'relapse' ? cell.relapses : cell.urges + cell.relapses;
+    totalMatched += cell.value;
+    if (cell.value > maxValue) {
+      maxValue = cell.value;
+      peakCell = cell;
+    }
+  }
+
+  return { cells, maxValue, totalMatched, peakCell };
+}

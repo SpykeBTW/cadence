@@ -291,7 +291,7 @@ db.version(2).stores({
 
 ## 7. Phased Roadmap
 
-### Phase 1 — Shippable Local-First MVP + Sync-Ready Contracts (Current Target)
+### Phase 1 — Shippable Local-First MVP + Sync-Ready Contracts (Completed)
 
 * **Monorepo & Contracts:** Scaffold `server/` (Rust/Axum/SQLx migrations, `utoipa` DTOs for all Phase 1 & Phase 2 endpoints, OpenAPI exporter, `/api/health`, static SPA embed wiring) and `web/` (Solid.js 2.0, Solid UI v2, Tailwind CSS v4, Dexie.js, `vite-plugin-pwa`, generated TS types via `openapi-typescript`).
 * **Single-Focus Streak & Baseline:** Singleton `tracker_config` (baseline start date + optional personal reminder note) with a live-ticking exact-duration **Porn-free streak** hero dashboard.
@@ -301,9 +301,9 @@ db.version(2).stores({
 * **Local Persistence & Portability:** Dexie.js v2 storage with transactional `outbox` recording already wired, plus versioned JSON Export (with tombstones) and Import (Merge LWW or Replace local DB).
 * **PWA & Aesthetic:** Discreet **Cadence** outer branding with explicit porn-recovery copy inside the UI, dark-first minimalist theme with light/system toggle, responsive mobile + desktop layouts, service worker precaching.
 
-### Phase 2 — Multi-Device Sync & Heatmap
+### Phase 2 — Multi-Device Sync & Heatmap (Completed)
 
-* Per-device session auth (`login`, `logout`, `sessions` list & revoke) + login rate limiting + `X-Sync-Protocol` middleware.
+* Per-device session auth (`login`, `logout`, `sessions` list & revoke) + Argon2id `hash-password` helper + login rate limiting + `X-Sync-Protocol` middleware.
 * Full delta sync (`push`/`pull` with unified `server_seq` pagination) & background client sync loop with LWW conflict toast for overwritten `thoughts`.
 * Server-side default seeding of `Mood`, `Trigger`, `Location`, `Device` on first DB init + `GET /api/export`.
 * Day-of-week × hour-of-day 7×24 ECharts heatmap (resolved via `occurred_tz`).

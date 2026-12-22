@@ -2,9 +2,13 @@ import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
 import type { EChartsCoreOption } from 'echarts/core';
 import { EChart } from '../components/EChart';
 import {
+  HEATMAP_DAYS,
+  HEATMAP_HOURS,
+  type HeatmapMode,
   computeAnalyticsSummary,
   computeConversionByCategory,
   computeFrequencyTrend,
+  computeWeekdayHourHeatmap,
   filterEntriesInRange,
 } from '../domain/analytics';
 import { computeStreaks, formatDurationCompact } from '../domain/streaks';
@@ -26,9 +30,16 @@ const TIME_RANGES: { key: TimeRangeKey; label: string }[] = [
   { key: 'all', label: 'All time' },
 ];
 
+const HEATMAP_MODES: { key: HeatmapMode; label: string }[] = [
+  { key: 'all', label: 'All' },
+  { key: 'urge', label: 'Urges' },
+  { key: 'relapse', label: 'Relapses' },
+];
+
 export function AnalyticsPage(props: AnalyticsPageProps) {
   const [range, setRange] = createSignal<TimeRangeKey>('30d');
   const [selectedCategoryId, setSelectedCategoryId] = createSignal<string | null>(null);
+  const [heatmapMode, setHeatmapMode] = createSignal<HeatmapMode>('all');
 
   const activeEntries = createMemo(() =>
     props.entries.filter((e) => e.deletedAt === null),
@@ -78,12 +89,18 @@ export function AnalyticsPage(props: AnalyticsPageProps) {
     return groups.find((g) => g.categoryId === selectedCategoryId()) ?? groups[0];
   });
 
+  const heatmapData = createMemo(() =>
+    computeWeekdayHourHeatmap(scopedEntries(), heatmapMode()),
+  );
+
   const chartPalette = createMemo(() =>
     props.isDark
       ? {
           ink: '#edf1f7',
           muted: '#8f9bb0',
           grid: '#232a37',
+          cellEmpty: '#181e28',
+          cellBorder: '#0d1015',
           tooltipBg: '#1c222d',
           tooltipBorder: '#323c4e',
           urge: '#e0a526',
@@ -95,6 +112,8 @@ export function AnalyticsPage(props: AnalyticsPageProps) {
           ink: '#171b22',
           muted: '#556070',
           grid: '#e1e4de',
+          cellEmpty: '#eff1ed',
+          cellBorder: '#ffffff',
           tooltipBg: '#ffffff',
           tooltipBorder: '#c8cdc4',
           urge: '#c9850c',
@@ -247,6 +266,97 @@ export function AnalyticsPage(props: AnalyticsPageProps) {
     };
   });
 
+  const heatmapChartOption = createMemo<EChartsCoreOption>(() => {
+    const data = heatmapData();
+    const mode = heatmapMode();
+    const pal = chartPalette();
+
+    const highColors =
+      mode === 'relapse'
+        ? props.isDark
+          ? [pal.cellEmpty, '#6b2c2a', '#b34b46', pal.relapse]
+          : [pal.cellEmpty, '#f3d1cf', '#d97c77', pal.relapse]
+        : mode === 'urge'
+          ? props.isDark
+            ? [pal.cellEmpty, '#5f4412', '#b07e19', pal.urge]
+            : [pal.cellEmpty, '#f7e5bc', '#deac3c', pal.urge]
+          : props.isDark
+            ? [pal.cellEmpty, '#124e48', '#1f9d8f', pal.accent]
+            : [pal.cellEmpty, '#cbeee9', '#38a89d', pal.accent];
+
+    const seriesData = data.cells.map((cell) => [cell.hour, cell.dayIndex, cell.value]);
+
+    return {
+      animationDuration: 300,
+      tooltip: {
+        position: 'top',
+        backgroundColor: pal.tooltipBg,
+        borderColor: pal.tooltipBorder,
+        textStyle: { color: pal.ink, fontSize: 12 },
+        formatter: (params: unknown) => {
+          const p = params as { value?: [number, number, number] };
+          const [hour, dayIndex] = p.value ?? [0, 0, 0];
+          const cell = data.cells[dayIndex * 24 + hour];
+          if (!cell) return '';
+          const dayLabel = HEATMAP_DAYS[dayIndex];
+          const hStr = HEATMAP_HOURS[hour];
+          const total = cell.urges + cell.relapses;
+          return `<strong>${dayLabel} · ${hStr}:00–${hStr}:59</strong><br/>Urges: <b>${cell.urges}</b> · Relapses: <b>${cell.relapses}</b><br/>Total: ${total}`;
+        },
+      },
+      grid: { left: 42, right: 14, top: 10, bottom: 48 },
+      xAxis: {
+        type: 'category',
+        data: [...HEATMAP_HOURS],
+        splitArea: { show: false },
+        axisLine: { show: false },
+        axisTick: { show: false },
+        axisLabel: { color: pal.muted, fontSize: 10, interval: 1 },
+      },
+      yAxis: {
+        type: 'category',
+        data: [...HEATMAP_DAYS],
+        inverse: true,
+        splitArea: { show: false },
+        axisLine: { show: false },
+        axisTick: { show: false },
+        axisLabel: { color: pal.muted, fontSize: 11 },
+      },
+      visualMap: {
+        min: 0,
+        max: Math.max(1, data.maxValue),
+        orient: 'horizontal',
+        left: 'center',
+        bottom: 2,
+        itemWidth: 10,
+        itemHeight: 110,
+        text: ['More', '0'],
+        textStyle: { color: pal.muted, fontSize: 10 },
+        inRange: {
+          color: highColors,
+        },
+      },
+      series: [
+        {
+          name: 'Events',
+          type: 'heatmap',
+          data: seriesData,
+          itemStyle: {
+            borderColor: pal.cellBorder,
+            borderWidth: 2,
+            borderRadius: 4,
+          },
+          emphasis: {
+            itemStyle: {
+              borderColor: pal.ink,
+              borderWidth: 1.5,
+            },
+          },
+        },
+      ],
+    };
+  });
+
   return (
     <section class="space-y-6">
       <div class="flex flex-wrap items-end justify-between gap-4">
@@ -385,6 +495,65 @@ export function AnalyticsPage(props: AnalyticsPageProps) {
                 height={`${Math.max(180, group().rows.length * 42 + 48)}px`}
               />
             )}
+          </Show>
+        </div>
+
+        {/* Chart 3: Day-of-Week × Hour-of-Day Heatmap */}
+        <div class="cadence-card rounded-2xl p-5">
+          <div class="mb-4 flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 class="text-base font-semibold tracking-tight text-ink">
+                High-risk time windows (Day × Hour)
+              </h2>
+              <p class="mt-0.5 text-xs text-ink-muted">
+                Resolved in each entry&apos;s recorded local timezone so travel and DST remain
+                accurate.
+              </p>
+            </div>
+
+            <div class="inline-flex rounded-xl border border-border bg-surface-subtle p-1">
+              <For each={HEATMAP_MODES}>
+                {(m) => (
+                  <button
+                    type="button"
+                    onClick={() => setHeatmapMode(m.key)}
+                    class={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                      heatmapMode() === m.key
+                        ? 'bg-surface text-ink shadow-xs'
+                        : 'text-ink-muted hover:text-ink'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                )}
+              </For>
+            </div>
+          </div>
+
+          <Show
+            when={heatmapData().totalMatched > 0}
+            fallback={
+              <div class="rounded-xl border border-dashed border-border px-4 py-10 text-center text-xs text-ink-faint">
+                No matching events in this time range yet. Log urges or relapses to reveal recurring
+                day and hour windows.
+              </div>
+            }
+          >
+            <Show when={heatmapData().peakCell}>
+              {(peak) => (
+                <p class="mb-3 text-xs text-ink-muted">
+                  Peak window:{' '}
+                  <span class="font-mono font-semibold text-ink">
+                    {HEATMAP_DAYS[peak().dayIndex]} {HEATMAP_HOURS[peak().hour]}:00–
+                    {HEATMAP_HOURS[peak().hour]}:59
+                  </span>{' '}
+                  <span class="text-ink-faint">
+                    ({peak().value} {peak().value === 1 ? 'event' : 'events'})
+                  </span>
+                </p>
+              )}
+            </Show>
+            <EChart option={heatmapChartOption()} height="270px" />
           </Show>
         </div>
       </div>

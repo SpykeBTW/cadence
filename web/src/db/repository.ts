@@ -51,11 +51,12 @@ export async function ensureTrackerConfig(
       id: DEFAULT_TRACKER_CONFIG_ID,
       startedAt: now,
       reminderNote: null,
-      clientUpdatedAt: now,
+      // Use 0 so a brand-new secondary device adopts an existing server baseline via LWW on first sync
+      clientUpdatedAt: 0,
       serverSeq: null,
     };
     await database.trackerConfig.put(config);
-    await enqueueOutbox(database, 'tracker_config', DEFAULT_TRACKER_CONFIG_ID, now);
+    await enqueueOutbox(database, 'tracker_config', DEFAULT_TRACKER_CONFIG_ID, 0);
   });
   return config;
 }
@@ -429,6 +430,10 @@ export async function getMeta<T>(key: string, fallback: T, database: CadenceDB =
 
 export async function setMeta<T>(key: string, value: T, database: CadenceDB = defaultDb): Promise<void> {
   await database.meta.put({ key, value });
+}
+
+export async function deleteMeta(key: string, database: CadenceDB = defaultDb): Promise<void> {
+  await database.meta.delete(key);
 }
 
 export async function getThemePreference(database: CadenceDB = defaultDb): Promise<ThemePreference> {

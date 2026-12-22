@@ -149,19 +149,6 @@ export interface components {
             /** Format: int32 */
             schema_version: number;
         };
-        TrackerConfigDto: {
-            /** Format: int64 */
-            client_updated_at: number;
-            /** @description Optional personal reminder ("why I'm staying porn-free"). */
-            reminder_note?: string | null;
-            /** Format: int64 */
-            server_seq?: number | null;
-            /**
-             * Format: int64
-             * @description UTC epoch milliseconds (porn-free streak baseline).
-             */
-            started_at: number;
-        };
         HealthResponse: {
             database: string;
             status: string;
@@ -237,7 +224,7 @@ export interface components {
             log_entries?: components["schemas"]["LogEntryDto"][];
             tag_categories?: components["schemas"]["TagCategoryDto"][];
             tags?: components["schemas"]["TagDto"][];
-            tracker_config?: components["schemas"]["TrackerConfigDto"] | null;
+            tracker_config?: null | components["schemas"]["TrackerConfigDto"];
         };
         SyncPullResponse: {
             has_more: boolean;
@@ -246,7 +233,7 @@ export interface components {
             next_cursor: number;
             tag_categories: components["schemas"]["TagCategoryDto"][];
             tags: components["schemas"]["TagDto"][];
-            tracker_config?: components["schemas"]["TrackerConfigDto"] | null;
+            tracker_config?: null | components["schemas"]["TrackerConfigDto"];
         };
         SyncPushResponse: {
             accepted: string[];
@@ -284,6 +271,19 @@ export interface components {
             /** Format: int64 */
             server_seq?: number | null;
         };
+        TrackerConfigDto: {
+            /** Format: int64 */
+            client_updated_at: number;
+            /** @description Optional personal reminder ("why I'm staying porn-free"). */
+            reminder_note?: string | null;
+            /** Format: int64 */
+            server_seq?: number | null;
+            /**
+             * Format: int64
+             * @description UTC epoch milliseconds (porn-free streak baseline).
+             */
+            started_at: number;
+        };
     };
     responses: never;
     parameters: never;
@@ -315,6 +315,15 @@ export interface operations {
                     "application/json": components["schemas"]["LoginResponse"];
                 };
             };
+            /** @description Invalid login payload */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Invalid password */
             401: {
                 headers: {
@@ -333,8 +342,8 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Scheduled for Phase 2 */
-            501: {
+            /** @description Server password not configured */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -362,15 +371,6 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Scheduled for Phase 2 */
-            501: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -407,15 +407,6 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Scheduled for Phase 2 */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
         };
     };
     auth_revoke_session: {
@@ -437,8 +428,8 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Session not found */
-            404: {
+            /** @description Unauthorized */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -446,8 +437,8 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Scheduled for Phase 2 */
-            501: {
+            /** @description Session not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -477,15 +468,6 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Scheduled for Phase 2 */
-            501: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -565,15 +547,6 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Scheduled for Phase 2 */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
         };
     };
     sync_push: {
@@ -598,6 +571,15 @@ export interface operations {
                     "application/json": components["schemas"]["SyncPushResponse"];
                 };
             };
+            /** @description Invalid sync payload */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Unauthorized */
             401: {
                 headers: {
@@ -609,15 +591,6 @@ export interface operations {
             };
             /** @description Client X-Sync-Protocol mismatch */
             426: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Scheduled for Phase 2 */
-            501: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -36,6 +36,16 @@
               }
             }
           },
+          "400": {
+            "description": "Invalid login payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Invalid password",
             "content": {
@@ -56,8 +66,8 @@
               }
             }
           },
-          "501": {
-            "description": "Scheduled for Phase 2",
+          "503": {
+            "description": "Server password not configured",
             "content": {
               "application/json": {
                 "schema": {
@@ -81,16 +91,6 @@
           },
           "401": {
             "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Scheduled for Phase 2",
             "content": {
               "application/json": {
                 "schema": {
@@ -131,16 +131,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Scheduled for Phase 2",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
           }
         }
       }
@@ -166,8 +156,8 @@
           "204": {
             "description": "Target device session revoked"
           },
-          "404": {
-            "description": "Session not found",
+          "401": {
+            "description": "Unauthorized",
             "content": {
               "application/json": {
                 "schema": {
@@ -176,8 +166,8 @@
               }
             }
           },
-          "501": {
-            "description": "Scheduled for Phase 2",
+          "404": {
+            "description": "Session not found",
             "content": {
               "application/json": {
                 "schema": {
@@ -208,16 +198,6 @@
           },
           "401": {
             "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Scheduled for Phase 2",
             "content": {
               "application/json": {
                 "schema": {
@@ -317,16 +297,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Scheduled for Phase 2",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
           }
         }
       }
@@ -358,6 +328,16 @@
               }
             }
           },
+          "400": {
+            "description": "Invalid sync payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Unauthorized",
             "content": {
@@ -370,16 +350,6 @@
           },
           "426": {
             "description": "Client X-Sync-Protocol mismatch",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Scheduled for Phase 2",
             "content": {
               "application/json": {
                 "schema": {

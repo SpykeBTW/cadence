@@ -1,11 +1,13 @@
 import {
   For,
+  Loading,
   Match,
   Show,
   Switch,
   createEffect,
   createMemo,
   createSignal,
+  lazy,
   onCleanup,
 } from 'solid-js';
 import { BaselineModal } from './components/BaselineModal';
@@ -32,13 +34,21 @@ import {
   softDeleteLogEntry,
 } from './db/repository';
 import { db, requestPersistentStorage } from './db/schema';
+import {
+  clearSyncCredentials,
+  getLastSyncedAt,
+  getSyncCredentials,
+  runSyncCycle,
+  type SyncCredentials,
+} from './db/sync';
 import type { LogEntry, ThemePreference } from './domain/types';
-import { AnalyticsPage } from './pages/AnalyticsPage';
 import { InboxPage } from './pages/InboxPage';
-import { SettingsPage } from './pages/SettingsPage';
+import { SettingsPage, type UiSyncStatus } from './pages/SettingsPage';
 import { StreakPage } from './pages/StreakPage';
 import { TagsPage } from './pages/TagsPage';
 import { TimelinePage } from './pages/TimelinePage';
+
+const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage'), { export: 'AnalyticsPage' });
 
 type NavTab = 'streak' | 'inbox' | 'timeline' | 'analytics' | 'tags' | 'settings';
 
@@ -74,24 +84,179 @@ function CadenceShell() {
   const [editingEntry, setEditingEntry] = createSignal<LogEntry | null>(null);
   const [relapsePromptStreakMs, setRelapsePromptStreakMs] = createSignal<number | null>(null);
 
+  // Sync state
+  const [syncStatus, setSyncStatus] = createSignal<UiSyncStatus>('local');
+  const [lastSyncedAt, setLastSyncedAt] = createSignal<number | null>(null);
+  const [lastSyncError, setLastSyncError] = createSignal<string | null>(null);
+  const [credentials, setCredentials] = createSignal<SyncCredentials | null>(null);
+
+  let syncInFlight = false;
+  let syncQueued = false;
+  let syncDebounceTimer: number | undefined;
+
+  const copyToClipboard = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.push({ message: 'Copied overwritten note to clipboard', durationMs: 3000 });
+    } catch {
+      toast.push({
+        message: 'Could not copy automatically',
+        detail: text.slice(0, 140),
+        durationMs: 8000,
+      });
+    }
+  };
+
+  const triggerSync = async () => {
+    if (!credentials()) return;
+    if (syncInFlight) {
+      syncQueued = true;
+      return;
+    }
+    syncInFlight = true;
+    setSyncStatus('syncing');
+    setLastSyncError(null);
+
+    try {
+      const result = await runSyncCycle();
+      setLastSyncedAt(result.lastSyncedAt);
+
+      if (result.status === 'ok') {
+        setSyncStatus('idle');
+      } else if (result.status === 'unauthenticated') {
+        setCredentials(null);
+        setSyncStatus('local');
+      } else {
+        setSyncStatus(result.status);
+        setLastSyncError(result.error ?? null);
+      }
+
+      for (const conflict of result.overwrittenThoughts) {
+        toast.push({
+          message: 'Sync updated a reflection from another device',
+          detail: 'The newer version won. You can copy your previous note.',
+          durationMs: 12000,
+          actions: [
+            {
+              label: 'Copy overwritten note',
+              onClick: () => copyToClipboard(conflict.overwrittenThoughts),
+            },
+          ],
+        });
+      }
+    } finally {
+      syncInFlight = false;
+      if (syncQueued) {
+        syncQueued = false;
+        void triggerSync();
+      }
+    }
+  };
+
+  const handleSignedIn = async (creds: SyncCredentials) => {
+    setCredentials(creds);
+    setSyncStatus('idle');
+    setLastSyncError(null);
+    await triggerSync();
+  };
+
+  const handleSignedOut = async () => {
+    window.clearTimeout(syncDebounceTimer);
+    await clearSyncCredentials();
+    setCredentials(null);
+    setSyncStatus('local');
+    setLastSyncError(null);
+  };
+
   // Live 1s streak clock
   const clockInterval = window.setInterval(() => setNowMs(Date.now()), 1000);
-  onCleanup(() => window.clearInterval(clockInterval));
+  onCleanup(() => {
+    window.clearInterval(clockInterval);
+    window.clearTimeout(syncDebounceTimer);
+  });
 
-  // Initial config seed, storage persistence & saved theme load
+  // Initial config seed, storage persistence, saved theme & sync credentials load
   createEffect(
     () => undefined,
     () => {
       void ensureTrackerConfig();
       void getThemePreference().then((saved) => setTheme(saved));
       void requestPersistentStorage().then((granted) => setStoragePersisted(granted));
+      void Promise.all([getSyncCredentials(), getLastSyncedAt()]).then(([creds, syncedAt]) => {
+        setLastSyncedAt(syncedAt);
+        if (creds) {
+          setCredentials(creds);
+          setSyncStatus('idle');
+          void triggerSync();
+        }
+      });
 
       const mq = window.matchMedia('(prefers-color-scheme: dark)');
-      const onChange = (e: MediaQueryListEvent) => setSystemDark(e.matches);
-      mq.addEventListener('change', onChange);
-      return () => mq.removeEventListener('change', onChange);
+      const onThemeChange = (e: MediaQueryListEvent) => setSystemDark(e.matches);
+      mq.addEventListener('change', onThemeChange);
+
+      const onFocus = () => {
+        if (credentials()) void triggerSync();
+      };
+      const onVisibility = () => {
+        if (document.visibilityState === 'visible' && credentials()) void triggerSync();
+      };
+      const onOnline = () => {
+        if (credentials()) void triggerSync();
+      };
+
+      window.addEventListener('focus', onFocus);
+      document.addEventListener('visibilitychange', onVisibility);
+      window.addEventListener('online', onOnline);
+
+      return () => {
+        mq.removeEventListener('change', onThemeChange);
+        window.removeEventListener('focus', onFocus);
+        document.removeEventListener('visibilitychange', onVisibility);
+        window.removeEventListener('online', onOnline);
+      };
     },
   );
+
+  // Debounced background push when outbox changes while signed in
+  const outboxSignature = createMemo(() => {
+    const items = outbox();
+    let maxUpdated = 0;
+    for (const item of items) {
+      if (item.updatedAt > maxUpdated) maxUpdated = item.updatedAt;
+    }
+    return `${items.length}:${maxUpdated}`;
+  });
+
+  createEffect(
+    () => outboxSignature(),
+    () => {
+      if (!credentials() || outbox().length === 0) return;
+      window.clearTimeout(syncDebounceTimer);
+      syncDebounceTimer = window.setTimeout(() => {
+        void triggerSync();
+      }, 2500);
+    },
+  );
+
+  const sidebarSyncLabel = createMemo(() => {
+    const count = outbox().length;
+    const status = syncStatus();
+    if (status === 'syncing') return 'Syncing…';
+    if (status === 'auth_expired') return 'Sign-in expired';
+    if (status === 'upgrade_required') return 'Update required';
+    if (status === 'offline') return count > 0 ? `Offline · ${count} queued` : 'Offline';
+    if (status === 'error') return 'Sync error';
+    if (credentials()) {
+      const ts = lastSyncedAt();
+      if (!ts) return 'Connected · Pending sync';
+      const deltaSec = Math.max(0, Math.round((nowMs() - ts) / 1000));
+      if (deltaSec < 60) return 'Synced · just now';
+      if (deltaSec < 3600) return `Synced · ${Math.floor(deltaSec / 60)}m ago`;
+      return `Synced · ${Math.floor(deltaSec / 3600)}h ago`;
+    }
+    return 'Local-only · Offline-ready';
+  });
 
   const isDark = createMemo(() => {
     const pref = theme();
@@ -254,7 +419,7 @@ function CadenceShell() {
           <p class="font-mono tabular-nums">
             {outbox().length} {outbox().length === 1 ? 'change' : 'changes'} in outbox
           </p>
-          <p class="mt-0.5">IndexedDB · Offline-ready</p>
+          <p class="mt-0.5 truncate">{sidebarSyncLabel()}</p>
         </div>
       </aside>
 
@@ -310,14 +475,22 @@ function CadenceShell() {
           </Match>
 
           <Match when={activeTab() === 'analytics'}>
-            <AnalyticsPage
-              startedAt={baselineStartedAt()}
-              categories={categories()}
-              tags={tags()}
-              entries={entries()}
-              nowMs={nowMs()}
-              isDark={isDark()}
-            />
+            <Loading
+              fallback={
+                <div class="cadence-card rounded-2xl p-8 text-center text-sm text-ink-muted">
+                  Loading analytics…
+                </div>
+              }
+            >
+              <AnalyticsPage
+                startedAt={baselineStartedAt()}
+                categories={categories()}
+                tags={tags()}
+                entries={entries()}
+                nowMs={nowMs()}
+                isDark={isDark()}
+              />
+            </Loading>
           </Match>
 
           <Match when={activeTab() === 'tags'}>
@@ -335,6 +508,15 @@ function CadenceShell() {
               entries={entries()}
               outbox={outbox()}
               storagePersisted={storagePersisted()}
+              syncStatus={syncStatus()}
+              lastSyncedAt={lastSyncedAt()}
+              lastSyncError={lastSyncError()}
+              isSignedIn={credentials() !== null}
+              currentSessionId={credentials()?.sessionId ?? null}
+              serverUrl={credentials()?.serverUrl ?? ''}
+              onSyncNow={triggerSync}
+              onSignedIn={handleSignedIn}
+              onSignedOut={handleSignedOut}
             />
           </Match>
         </Switch>
