@@ -1,7 +1,7 @@
 # Stage 1: Build Solid.js 2.0 PWA frontend
-FROM node:22-alpine AS web-builder
+FROM node:26-bookworm-slim AS web-builder
 WORKDIR /app/web
-RUN corepack enable && corepack prepare pnpm@latest --activate
+RUN npm install -g pnpm
 COPY web/package.json web/pnpm-lock.yaml* ./
 RUN if [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile; else npm install; fi
 COPY web/ ./
@@ -17,6 +17,8 @@ RUN cargo build --release --bin cadence-server --bin hash-password
 
 # Stage 3: Minimal runtime image
 FROM debian:bookworm-slim
+LABEL org.opencontainers.image.source="https://github.com/SpykeBTW/cadence" \
+      org.opencontainers.image.description="Quiet, offline-first, single-user self-hosted recovery and urge tracker"
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/* \

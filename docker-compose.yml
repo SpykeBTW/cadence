@@ -1,6 +1,8 @@
 services:
   cadence:
-    build: .
+    image: ghcr.io/spykebtw/cadence:latest
+    # To build from source locally instead of pulling from GHCR, comment out `image` and uncomment `build`:
+    # build: .
     container_name: cadence
     restart: unless-stopped
     ports:

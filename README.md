@@ -61,12 +61,16 @@ APP_PASSWORD_HASH='$argon2id$...' \
 
 ## Self-Hosted Docker Deployment
 
-1. Build the image and generate an Argon2id password hash:
+Prebuilt multi-arch (`linux/amd64`, `linux/arm64`) images are published to `ghcr.io/spykebtw/cadence:latest` via GitHub Actions.
+
+1. Pull the image and generate an Argon2id password hash:
 
    ```bash
-   docker compose build
+   docker compose pull
    docker compose run --rm cadence hash-password "your-strong-password"
    ```
+
+   *(To build locally from source instead, comment out `image:` and uncomment `build: .` in `docker-compose.yml`, then run `docker compose build`.)*
 
 2. Export or place the hash in `.env` (escape `$` as `$$` inside `.env` / Compose if needed):
 
