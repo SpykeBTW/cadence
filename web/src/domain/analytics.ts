@@ -1,4 +1,4 @@
-import { DAY_MS, type Habit, type LogEntry, type Tag, type TagCategory, type TimeRangeKey } from './types';
+import { DAY_MS, type LogEntry, type Tag, type TagCategory, type TimeRangeKey } from './types';
 
 export interface DailyFrequencyPoint {
   dateKey: string; // YYYY-MM-DD in local timezone
@@ -30,7 +30,7 @@ export interface CategoryConversionGroup {
   rows: TagConversionRow[];
 }
 
-export interface HabitAnalyticsSummary {
+export interface AnalyticsSummary {
   totalUrges: number;
   totalRelapses: number;
   totalEvents: number;
@@ -38,10 +38,10 @@ export interface HabitAnalyticsSummary {
   avgIntensity: number | null;
 }
 
-export function getRangeStartMs(range: TimeRangeKey, habit: Habit, nowMs: number = Date.now()): number {
+export function getRangeStartMs(range: TimeRangeKey, startedAt: number, nowMs: number = Date.now()): number {
   if (range === '30d') return nowMs - 29 * DAY_MS;
   if (range === '90d') return nowMs - 89 * DAY_MS;
-  return habit.startedAt;
+  return startedAt;
 }
 
 export function toLocalDateKey(utcMs: number, timeZone?: string): string {
@@ -69,21 +69,21 @@ function formatDateKeyLabel(dateKey: string): string {
 }
 
 /**
- * Filter entries to a single selected habit and time range, excluding soft-deleted rows.
+ * Filter non-deleted entries to the selected time range.
  */
-export function filterHabitEntriesInRange(
-  habit: Habit,
+export function filterEntriesInRange(
   entries: ReadonlyArray<LogEntry>,
   range: TimeRangeKey,
+  startedAt: number,
   nowMs: number = Date.now(),
 ): LogEntry[] {
-  const startMs = range === 'all' ? 0 : getRangeStartMs(range, habit, nowMs);
+  const startMs = range === 'all' ? 0 : getRangeStartMs(range, startedAt, nowMs);
   return entries.filter(
-    (e) => e.deletedAt === null && e.habitId === habit.id && e.occurredAt >= startMs && e.occurredAt <= nowMs,
+    (e) => e.deletedAt === null && e.occurredAt >= startMs && e.occurredAt <= nowMs,
   );
 }
 
-export function computeAnalyticsSummary(entries: ReadonlyArray<LogEntry>): HabitAnalyticsSummary {
+export function computeAnalyticsSummary(entries: ReadonlyArray<LogEntry>): AnalyticsSummary {
   let totalUrges = 0;
   let totalRelapses = 0;
   let intensitySum = 0;
@@ -110,16 +110,16 @@ export function computeAnalyticsSummary(entries: ReadonlyArray<LogEntry>): Habit
 
 /**
  * Computes daily frequency bars (urges & relapses) plus a 7-day rolling average
- * of total logged events across the selected range for a single habit.
+ * of total logged events across the selected range.
  */
 export function computeFrequencyTrend(
-  habit: Habit,
+  startedAt: number,
   entries: ReadonlyArray<LogEntry>,
   range: TimeRangeKey,
   nowMs: number = Date.now(),
   displayTz?: string,
 ): DailyFrequencyPoint[] {
-  const filtered = filterHabitEntriesInRange(habit, entries, range, nowMs);
+  const filtered = filterEntriesInRange(entries, range, startedAt, nowMs);
 
   let earliestMs: number;
   if (range === '30d') {
@@ -129,7 +129,7 @@ export function computeFrequencyTrend(
   } else {
     const earliestEntry = filtered.reduce(
       (min, e) => (e.occurredAt < min ? e.occurredAt : min),
-      habit.startedAt,
+      startedAt,
     );
     // Cap empty ultra-old spans at 365 days unless entries exist earlier
     earliestMs = Math.min(earliestEntry, nowMs - 13 * DAY_MS);

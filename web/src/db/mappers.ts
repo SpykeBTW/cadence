@@ -1,39 +1,28 @@
 import type { components } from '../api/generated';
-import type { Habit, LogEntry, Tag, TagCategory } from '../domain/types';
+import type { LogEntry, Tag, TagCategory, TrackerConfig } from '../domain/types';
 
-export type HabitDto = components['schemas']['HabitDto'];
+export type TrackerConfigDto = components['schemas']['TrackerConfigDto'];
 export type TagCategoryDto = components['schemas']['TagCategoryDto'];
 export type TagDto = components['schemas']['TagDto'];
 export type LogEntryDto = components['schemas']['LogEntryDto'];
 export type ExportEnvelopeDto = components['schemas']['ExportEnvelope'];
 export type SyncEntityBatchDto = components['schemas']['SyncEntityBatch'];
 
-export function toHabitDto(h: Habit): HabitDto {
+export function toTrackerConfigDto(c: TrackerConfig): TrackerConfigDto {
   return {
-    id: h.id,
-    name: h.name,
-    description: h.description,
-    color: h.color,
-    started_at: h.startedAt,
-    archived_at: h.archivedAt,
-    created_at: h.createdAt,
-    client_updated_at: h.clientUpdatedAt,
-    deleted_at: h.deletedAt,
-    server_seq: h.serverSeq,
+    started_at: c.startedAt,
+    reminder_note: c.reminderNote,
+    client_updated_at: c.clientUpdatedAt,
+    server_seq: c.serverSeq,
   };
 }
 
-export function fromHabitDto(dto: HabitDto): Habit {
+export function fromTrackerConfigDto(dto: TrackerConfigDto): TrackerConfig {
   return {
-    id: dto.id,
-    name: dto.name,
-    description: dto.description ?? null,
-    color: dto.color,
+    id: 'default',
     startedAt: dto.started_at,
-    archivedAt: dto.archived_at ?? null,
-    createdAt: dto.created_at,
+    reminderNote: dto.reminder_note ?? null,
     clientUpdatedAt: dto.client_updated_at,
-    deletedAt: dto.deleted_at ?? null,
     serverSeq: dto.server_seq ?? null,
   };
 }
@@ -91,7 +80,6 @@ export function fromTagDto(dto: TagDto): Tag {
 export function toLogEntryDto(e: LogEntry): LogEntryDto {
   return {
     id: e.id,
-    habit_id: e.habitId,
     entry_type: e.entryType,
     occurred_at: e.occurredAt,
     occurred_tz: e.occurredTz,
@@ -109,7 +97,6 @@ export function toLogEntryDto(e: LogEntry): LogEntryDto {
 export function fromLogEntryDto(dto: LogEntryDto): LogEntry {
   return {
     id: dto.id,
-    habitId: dto.habit_id,
     entryType: dto.entry_type,
     occurredAt: dto.occurred_at,
     occurredTz: dto.occurred_tz,

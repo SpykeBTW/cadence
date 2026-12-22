@@ -1,13 +1,13 @@
 # Cadence
 
-A quiet, offline-first, single-user self-hosted habit and urge tracker built with **Rust (Axum + SQLx + utoipa)** and **Solid.js 2.0 (Tailwind CSS v4 + Dexie.js + tree-shaken ECharts)**.
+A quiet, offline-first, single-user self-hosted porn addiction recovery and urge tracker built with **Rust (Axum + SQLx + utoipa)** and **Solid.js 2.0 (Tailwind CSS v4 + Dexie.js + tree-shaken ECharts)**.
 
 See [`docs/SPECIFICATION.md`](docs/SPECIFICATION.md) for the complete architecture, data model, and phased roadmap.
 
 ## Repository Layout
 
 - `server/` — Single-binary Rust backend with SQLite WAL migrations, `utoipa` OpenAPI schema generation, `/api/health`, Phase 2 sync/auth contract routes, and `rust-embed` static SPA serving.
-- `web/` — Offline-first Solid.js 2.0 PWA with Dexie.js persistence, transactional `outbox`, event-sourced streak math, per-habit ECharts analytics, and versioned JSON export/import.
+- `web/` — Offline-first Solid.js 2.0 PWA with Dexie.js persistence, transactional `outbox`, event-sourced streak math, ECharts trigger analytics, optional starter recovery tags, and versioned JSON export/import.
 - `docs/SPECIFICATION.md` — Finalized technical specification.
 
 ## Quick Start

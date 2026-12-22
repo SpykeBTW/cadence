@@ -15,24 +15,13 @@ pub enum EntryType {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-pub struct HabitDto {
-    /// Client-generated UUIDv7.
-    pub id: String,
-    pub name: String,
-    #[serde(default)]
-    pub description: Option<String>,
-    /// Hex color or semantic token.
-    pub color: String,
-    /// UTC epoch milliseconds (streak baseline).
+pub struct TrackerConfigDto {
+    /// UTC epoch milliseconds (porn-free streak baseline).
     pub started_at: i64,
-    /// UTC epoch milliseconds when archived; freezes current streak.
+    /// Optional personal reminder ("why I'm staying porn-free").
     #[serde(default)]
-    pub archived_at: Option<i64>,
-    pub created_at: i64,
+    pub reminder_note: Option<String>,
     pub client_updated_at: i64,
-    /// Soft-delete tombstone (UTC epoch ms).
-    #[serde(default)]
-    pub deleted_at: Option<i64>,
     #[serde(default)]
     pub server_seq: Option<i64>,
 }
@@ -72,7 +61,6 @@ pub struct TagDto {
 pub struct LogEntryDto {
     /// Client-generated UUIDv7.
     pub id: String,
-    pub habit_id: String,
     pub entry_type: EntryType,
     /// UTC epoch milliseconds when the urge or relapse occurred.
     pub occurred_at: i64,
@@ -135,7 +123,7 @@ pub struct SessionInfo {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
 pub struct SyncEntityBatch {
     #[serde(default)]
-    pub habits: Vec<HabitDto>,
+    pub tracker_config: Option<TrackerConfigDto>,
     #[serde(default)]
     pub tag_categories: Vec<TagCategoryDto>,
     #[serde(default)]
@@ -147,7 +135,7 @@ pub struct SyncEntityBatch {
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "entity_type", content = "server_record", rename_all = "snake_case")]
 pub enum SyncConflict {
-    Habit(HabitDto),
+    TrackerConfig(TrackerConfigDto),
     TagCategory(TagCategoryDto),
     Tag(TagDto),
     LogEntry(LogEntryDto),
@@ -165,7 +153,7 @@ pub struct SyncPullQuery {
     /// Exclusive lower bound of `server_seq` already applied by the client.
     #[serde(default)]
     pub since: i64,
-    /// Maximum number of records across all 4 tables in a unified `server_seq` window.
+    /// Maximum number of records across all synced tables in a unified `server_seq` window.
     #[serde(default = "default_pull_limit")]
     pub limit: i64,
 }
@@ -176,7 +164,8 @@ fn default_pull_limit() -> i64 {
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct SyncPullResponse {
-    pub habits: Vec<HabitDto>,
+    #[serde(default)]
+    pub tracker_config: Option<TrackerConfigDto>,
     pub tag_categories: Vec<TagCategoryDto>,
     pub tags: Vec<TagDto>,
     pub log_entries: Vec<LogEntryDto>,

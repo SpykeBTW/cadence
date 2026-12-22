@@ -2,11 +2,11 @@ import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
 import {
   createLogEntry,
   softDeleteLogEntry,
-  updateHabit,
   updateLogEntry,
+  updateTrackerConfig,
 } from '../db/repository';
 import { fromDateTimeLocalValue, getLocalTimezone, toDateTimeLocalValue } from '../domain/time';
-import type { EntryType, Habit, LogEntry, Tag, TagCategory } from '../domain/types';
+import type { EntryType, LogEntry, Tag, TagCategory } from '../domain/types';
 import { IconAlert, IconTrash } from './Icons';
 import { Modal } from './Modal';
 import { useToast } from './ToastContext';
@@ -14,8 +14,7 @@ import { useToast } from './ToastContext';
 export interface EntryEditorModalProps {
   open: boolean;
   editingEntry: LogEntry | null;
-  defaultHabitId?: string | null;
-  habits: Habit[];
+  startedAt: number;
   categories: TagCategory[];
   tags: Tag[];
   onClose: () => void;
@@ -25,7 +24,6 @@ const INTENSITY_LEVELS = [1, 2, 3, 4, 5] as const;
 
 export function EntryEditorModal(props: EntryEditorModalProps) {
   const toast = useToast();
-  const [habitId, setHabitId] = createSignal('');
   const [entryType, setEntryType] = createSignal<EntryType>('urge');
   const [occurredInput, setOccurredInput] = createSignal('');
   const [intensity, setIntensity] = createSignal<number | null>(null);
@@ -33,10 +31,6 @@ export function EntryEditorModal(props: EntryEditorModalProps) {
   const [thoughts, setThoughts] = createSignal('');
   const [moveBaselineEarlier, setMoveBaselineEarlier] = createSignal(false);
   const [saving, setSaving] = createSignal(false);
-
-  const activeHabits = createMemo(() =>
-    props.habits.filter((h) => h.deletedAt === null),
-  );
 
   const activeCategories = createMemo(() =>
     props.categories
@@ -67,20 +61,17 @@ export function EntryEditorModal(props: EntryEditorModalProps) {
   });
 
   createEffect(
-    () => ({ open: props.open, entry: props.editingEntry, defHabit: props.defaultHabitId }),
-    ({ open, entry, defHabit }) => {
+    () => ({ open: props.open, entry: props.editingEntry }),
+    ({ open, entry }) => {
       if (!open) return;
       setMoveBaselineEarlier(false);
       if (entry) {
-        setHabitId(entry.habitId);
         setEntryType(entry.entryType);
         setOccurredInput(toDateTimeLocalValue(entry.occurredAt));
         setIntensity(entry.intensity);
         setSelectedTags([...entry.tagIds]);
         setThoughts(entry.thoughts ?? '');
       } else {
-        const firstActive = activeHabits().find((h) => h.archivedAt === null) ?? activeHabits()[0];
-        setHabitId(defHabit || firstActive?.id || '');
         setEntryType('urge');
         setOccurredInput(toDateTimeLocalValue(Date.now()));
         setIntensity(null);
@@ -90,15 +81,10 @@ export function EntryEditorModal(props: EntryEditorModalProps) {
     },
   );
 
-  const selectedHabit = createMemo(() =>
-    activeHabits().find((h) => h.id === habitId()) ?? null,
-  );
-
   const isRelapseBeforeBaseline = createMemo(() => {
-    const h = selectedHabit();
-    if (!h || entryType() !== 'relapse') return false;
+    if (entryType() !== 'relapse') return false;
     const ts = fromDateTimeLocalValue(occurredInput());
-    return ts < h.startedAt;
+    return ts < props.startedAt;
   });
 
   const toggleTag = (id: string) => {
@@ -109,19 +95,17 @@ export function EntryEditorModal(props: EntryEditorModalProps) {
 
   const handleSave = async (e: SubmitEvent) => {
     e.preventDefault();
-    if (!habitId() || saving()) return;
+    if (saving()) return;
     setSaving(true);
     try {
       const occurredAt = fromDateTimeLocalValue(occurredInput());
-      const h = selectedHabit();
 
-      if (h && isRelapseBeforeBaseline() && moveBaselineEarlier()) {
-        await updateHabit(h.id, { startedAt: occurredAt });
+      if (isRelapseBeforeBaseline() && moveBaselineEarlier()) {
+        await updateTrackerConfig({ startedAt: occurredAt });
       }
 
       if (props.editingEntry) {
         await updateLogEntry(props.editingEntry.id, {
-          habitId: habitId(),
           entryType: entryType(),
           occurredAt,
           intensity: intensity(),
@@ -132,7 +116,6 @@ export function EntryEditorModal(props: EntryEditorModalProps) {
         toast.push({ message: 'Log entry updated' });
       } else {
         await createLogEntry({
-          habitId: habitId(),
           entryType: entryType(),
           occurredAt,
           occurredTz: getLocalTimezone(),
@@ -142,7 +125,8 @@ export function EntryEditorModal(props: EntryEditorModalProps) {
           isComplete: 1,
         });
         toast.push({
-          message: entryType() === 'urge' ? 'Logged urge with details' : 'Logged relapse with details',
+          message:
+            entryType() === 'urge' ? 'Logged urge with details' : 'Logged relapse with details',
         });
       }
       props.onClose();
@@ -168,55 +152,31 @@ export function EntryEditorModal(props: EntryEditorModalProps) {
       maxWidthClass="sm:max-w-xl"
     >
       <form onSubmit={handleSave} class="space-y-5">
-        <div class="grid gap-3 sm:grid-cols-2">
-          <div>
-            <label for="entry-habit-select" class="block text-xs font-medium text-ink-muted">
-              Habit
-            </label>
-            <select
-              id="entry-habit-select"
-              required
-              value={habitId()}
-              onChange={(e) => setHabitId(e.currentTarget.value)}
-              class="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle px-3 py-2.5 text-sm text-ink focus:border-accent focus:outline-none"
+        <div>
+          <span class="block text-xs font-medium text-ink-muted">Type</span>
+          <div class="mt-1.5 grid grid-cols-2 gap-1.5 rounded-xl border border-border bg-surface-subtle p-1">
+            <button
+              type="button"
+              onClick={() => setEntryType('urge')}
+              class={`rounded-lg py-2 text-xs font-semibold transition ${
+                entryType() === 'urge'
+                  ? 'bg-urge-soft text-urge'
+                  : 'text-ink-muted hover:text-ink'
+              }`}
             >
-              <For each={activeHabits()}>
-                {(h) => (
-                  <option value={h.id}>
-                    {h.name}
-                    {h.archivedAt ? ' (Archived)' : ''}
-                  </option>
-                )}
-              </For>
-            </select>
-          </div>
-
-          <div>
-            <span class="block text-xs font-medium text-ink-muted">Type</span>
-            <div class="mt-1.5 grid grid-cols-2 gap-1.5 rounded-xl border border-border bg-surface-subtle p-1">
-              <button
-                type="button"
-                onClick={() => setEntryType('urge')}
-                class={`rounded-lg py-1.5 text-xs font-semibold transition ${
-                  entryType() === 'urge'
-                    ? 'bg-urge-soft text-urge'
-                    : 'text-ink-muted hover:text-ink'
-                }`}
-              >
-                Urge
-              </button>
-              <button
-                type="button"
-                onClick={() => setEntryType('relapse')}
-                class={`rounded-lg py-1.5 text-xs font-semibold transition ${
-                  entryType() === 'relapse'
-                    ? 'bg-relapse-soft text-relapse'
-                    : 'text-ink-muted hover:text-ink'
-                }`}
-              >
-                Relapse
-              </button>
-            </div>
+              Urge
+            </button>
+            <button
+              type="button"
+              onClick={() => setEntryType('relapse')}
+              class={`rounded-lg py-2 text-xs font-semibold transition ${
+                entryType() === 'relapse'
+                  ? 'bg-relapse-soft text-relapse'
+                  : 'text-ink-muted hover:text-ink'
+              }`}
+            >
+              Relapse
+            </button>
           </div>
         </div>
 
@@ -241,8 +201,8 @@ export function EntryEditorModal(props: EntryEditorModalProps) {
               <IconAlert size={15} class="mt-0.5 shrink-0 text-urge" />
               <div class="space-y-1.5">
                 <p>
-                  This timestamp is earlier than the habit's start date, so it won't affect streak
-                  calculations unless you move the baseline back.
+                  This timestamp is earlier than your recovery start date, so it won't affect
+                  streak calculations unless you move the baseline back.
                 </p>
                 <label class="inline-flex cursor-pointer items-center gap-2 font-medium text-ink">
                   <input
@@ -251,7 +211,7 @@ export function EntryEditorModal(props: EntryEditorModalProps) {
                     onChange={(e) => setMoveBaselineEarlier(e.currentTarget.checked)}
                     class="rounded border-border accent-accent"
                   />
-                  Also move habit start date back to this time
+                  Also move recovery start date back to this time
                 </label>
               </div>
             </div>
@@ -298,8 +258,8 @@ export function EntryEditorModal(props: EntryEditorModalProps) {
             when={activeCategories().length > 0}
             fallback={
               <p class="rounded-xl border border-dashed border-border px-3.5 py-3 text-xs text-ink-faint">
-                No tag categories yet. Create categories (like Place, Mood, or Context) in the Tags
-                view whenever you're ready.
+                No tag categories yet. Load starter recovery tags or create your own categories
+                (like Mood, Trigger, Location, or Device) in the Tags view.
               </p>
             }
           >
@@ -371,7 +331,7 @@ export function EntryEditorModal(props: EntryEditorModalProps) {
           <textarea
             id="entry-thoughts-input"
             rows={4}
-            placeholder="What led up to this moment? What helped or what would you try next time?"
+            placeholder="What triggered this moment? What helped or what will you do differently next time?"
             value={thoughts()}
             onInput={(e) => setThoughts(e.currentTarget.value)}
             class="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle px-3.5 py-2.5 text-sm leading-relaxed text-ink placeholder:text-ink-faint focus:border-accent focus:outline-none"
@@ -400,7 +360,7 @@ export function EntryEditorModal(props: EntryEditorModalProps) {
             </button>
             <button
               type="submit"
-              disabled={saving() || !habitId()}
+              disabled={saving()}
               class="rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-on-accent transition hover:brightness-105 disabled:opacity-50"
             >
               {props.editingEntry ? 'Save & mark complete' : 'Save entry'}

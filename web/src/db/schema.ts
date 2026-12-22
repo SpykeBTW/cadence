@@ -1,15 +1,15 @@
 import Dexie, { type EntityTable } from 'dexie';
 import type {
-  Habit,
   LogEntry,
   MetaRecord,
   OutboxRecord,
   Tag,
   TagCategory,
+  TrackerConfig,
 } from '../domain/types';
 
 export class CadenceDB extends Dexie {
-  habits!: EntityTable<Habit, 'id'>;
+  trackerConfig!: EntityTable<TrackerConfig, 'id'>;
   tagCategories!: EntityTable<TagCategory, 'id'>;
   tags!: EntityTable<Tag, 'id'>;
   logEntries!: EntityTable<LogEntry, 'id'>;
@@ -24,6 +24,18 @@ export class CadenceDB extends Dexie {
       tags: 'id, categoryId, deletedAt',
       // *tagIds is a multiEntry index for fast tag-trigger analytics
       logEntries: 'id, habitId, entryType, occurredAt, isComplete, deletedAt, *tagIds',
+
+      // Local-only tables
+      outbox: 'recordKey, entityType, updatedAt',
+      meta: 'key',
+    });
+    this.version(2).stores({
+      habits: null,
+      trackerConfig: 'id',
+      tagCategories: 'id, sortOrder, deletedAt',
+      tags: 'id, categoryId, deletedAt',
+      // *tagIds is a multiEntry index for fast tag-trigger analytics
+      logEntries: 'id, entryType, occurredAt, isComplete, deletedAt, *tagIds',
 
       // Local-only tables
       outbox: 'recordKey, entityType, updatedAt',

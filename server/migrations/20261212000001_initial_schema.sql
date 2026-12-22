@@ -16,19 +16,14 @@ CREATE TABLE IF NOT EXISTS sessions (
     last_used_at INTEGER NOT NULL                    -- UTC epoch ms
 );
 
-CREATE TABLE IF NOT EXISTS habits (
-    id                TEXT PRIMARY KEY,              -- UUIDv7
-    name              TEXT NOT NULL,
-    description       TEXT,
-    color             TEXT NOT NULL,                 -- Hex or semantic token
-    started_at        INTEGER NOT NULL,              -- UTC epoch ms (streak baseline)
-    archived_at       INTEGER,                       -- Null if active; freezes streak when set
-    created_at        INTEGER NOT NULL,
+CREATE TABLE IF NOT EXISTS tracker_config (
+    id                TEXT PRIMARY KEY CHECK (id = 'default'),
+    started_at        INTEGER NOT NULL,              -- UTC epoch ms (porn-free streak baseline)
+    reminder_note     TEXT,                          -- Optional personal reminder ("why I'm staying porn-free")
     client_updated_at INTEGER NOT NULL,
-    deleted_at        INTEGER,                       -- Soft delete tombstone
     server_seq        INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_habits_server_seq ON habits(server_seq);
+CREATE INDEX IF NOT EXISTS idx_tracker_config_server_seq ON tracker_config(server_seq);
 
 CREATE TABLE IF NOT EXISTS tag_categories (
     id                TEXT PRIMARY KEY,              -- UUIDv7
@@ -56,7 +51,6 @@ CREATE INDEX IF NOT EXISTS idx_tags_category ON tags(category_id);
 
 CREATE TABLE IF NOT EXISTS log_entries (
     id                TEXT PRIMARY KEY,              -- UUIDv7
-    habit_id          TEXT NOT NULL REFERENCES habits(id),
     entry_type        TEXT NOT NULL CHECK (entry_type IN ('urge', 'relapse')),
     occurred_at       INTEGER NOT NULL,              -- UTC epoch ms
     occurred_tz       TEXT NOT NULL,                 -- IANA tz, e.g. "Europe/Rome"
@@ -70,4 +64,4 @@ CREATE TABLE IF NOT EXISTS log_entries (
     server_seq        INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_entries_server_seq ON log_entries(server_seq);
-CREATE INDEX IF NOT EXISTS idx_entries_habit_occurred ON log_entries(habit_id, occurred_at);
+CREATE INDEX IF NOT EXISTS idx_entries_occurred ON log_entries(occurred_at);

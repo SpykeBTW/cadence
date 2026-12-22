@@ -1,13 +1,13 @@
-# Cadence (Habit & Urge Tracker) — Technical Specification & Requirements
+# Cadence (Porn Recovery & Urge Tracker) — Technical Specification & Requirements
 
 > [!NOTE]
-> This specification incorporates all architectural, domain, UX, and sync decisions finalized during design review. Ready to proceed to scaffolding and Phase 1 implementation.
+> This specification reflects the focused pivot to a dedicated porn addiction recovery tracker (no multi-habit/multi-addiction selection), incorporating all architectural, domain, UX, and sync decisions.
 
 ## 1. Project Overview & Scope
 
-**Cadence** is a solo-maintained, non-commercial, **single-user self-hosted** web application for tracking streaks without engaging in bad habits (e.g., smoking, drugs, porn), logging urges and relapses with structured context, and visualizing triggers over time.
+**Cadence** is a solo-maintained, non-commercial, **single-user self-hosted** web application dedicated to **porn addiction recovery**: tracking a single porn-free streak, logging urges and relapses with structured trigger context, and visualizing patterns over time.
 
-* **App Identity & Discretion:** Neutral PWA name (**Cadence**) with a subtle abstract wave/ring icon. Calm, **dark-first** minimalist UI with light/system theme toggle and generous whitespace. Relies on OS/device lock rather than an in-app lock screen.
+* **App Identity & Discretion:** Discreet PWA name (**Cadence**), neutral browser metadata/manifest description, and subtle abstract wave/ring icon on the outside, with explicit, calm, non-judgmental porn-recovery copy inside the app UI (e.g., *"Porn-free streak"*, *"Porn recovery journal"*). Dark-first minimalist theme with light/system toggle and generous whitespace. Relies on OS/device lock rather than an in-app lock screen.
 * **Deployment Model:** Single-user, self-hosted monorepo (`server/` + `web/`) compiled into a **single Rust binary** (embedding/serving the built Vite/Solid PWA static assets in production) backed by a single SQLite database.
 * **Encryption:** No client-side end-to-end encryption (E2EE); data is stored unencrypted on the self-hosted server and locally in IndexedDB.
 * **Architecture:** Offline-first Progressive Web App (PWA) with client-side analytics and a lightweight delta-sync backend designed to remain compatible with future native mobile clients.
@@ -20,15 +20,14 @@
 ### 2.1 Event-Sourced Streaks
 
 * Do **not** store a mutable `current_streak_days` counter.
-* Derive current and longest streaks dynamically from each habit's `started_at` timestamp and the timestamps of its non-deleted `relapse` events (`deleted_at IS NULL`).
-* **Exact Elapsed Duration:** Streaks are calculated purely in UTC milliseconds as continuous elapsed duration (formatted e.g. `14d 6h 22m`, live-ticking on active habits).
+* Derive current and longest porn-free streaks dynamically from the singleton `tracker_config.started_at` timestamp and the timestamps of all non-deleted `relapse` events (`deleted_at IS NULL`).
+* **Exact Elapsed Duration:** Streaks are calculated purely in UTC milliseconds as continuous elapsed duration (formatted e.g. `14d 6h 22m`, live-ticking against `now_ms`).
 * **Boundary Rules:**
-  * Let `end_time = habit.archived_at ?? now_ms`. Archived habits freeze their current streak at `archived_at`.
-  * Relapses with `occurred_at < habit.started_at` are **ignored** for streak math (the UI may offer a one-click prompt to move `started_at` earlier when backfilling before the baseline, without silently mutating `started_at`).
-  * Relapses with `occurred_at > end_time` (if any) are clamped/excluded from the active window.
-  * Given sorted valid relapse timestamps $r_1 \le r_2 \le \dots \le r_k$ inside `[started_at, end_time]`:
-    * Segments are `[started_at, r_1], [r_1, r_2], ..., [r_k, end_time]` (or `[started_at, end_time]` if $k = 0$).
-    * **Current streak:** `end_time - (r_k ?? started_at)`.
+  * Relapses with `occurred_at < tracker_config.started_at` are **ignored** for streak math (the UI offers a checkbox prompt to move `started_at` earlier when backfilling before the baseline, without silently mutating `started_at`).
+  * Relapses with `occurred_at > now_ms` (if any) are excluded from the active window.
+  * Given sorted valid relapse timestamps $r_1 \le r_2 \le \dots \le r_k$ inside `[started_at, now_ms]`:
+    * Segments are `[started_at, r_1], [r_1, r_2], ..., [r_k, now_ms]` (or `[started_at, now_ms]` if $k = 0$).
+    * **Current streak:** `now_ms - (r_k ?? started_at)`.
     * **Longest streak:** maximum duration across all segments.
 * Backfilling a forgotten relapse or deleting an accidental entry automatically recalculates streaks without sync drift.
 
@@ -41,22 +40,21 @@
 
 * Avoid unconstrained free-text fields for trigger dimensions to prevent fragmented chart buckets.
 * Split each log entry into:
-  * **Structured, chartable fields:** `habit_id`, `entry_type` (`urge` | `relapse`), `occurred_at`, `intensity` (1–5 scale, nullable), and user-defined tags grouped under customizable **tag categories**.
+  * **Structured, chartable fields:** `entry_type` (`urge` | `relapse`), `occurred_at`, `intensity` (1–5 scale, nullable), and user-defined tags grouped under customizable **tag categories**.
   * **Qualitative field:** Optional `thoughts` text/markdown for reflection.
 * **Customizable Tag Categories (All Multi-Select):**
-  * Users can create, rename, reorder (`sort_order`), and soft-delete tag categories (e.g., `Place`, `Mood`, `Context`, `Social`, `Energy`) and manage tags within each category.
+  * Users can create, rename, reorder (`sort_order`), and soft-delete tag categories (e.g., `Mood`, `Trigger`, `Location`, `Device`) and manage tags within each category.
   * All categories are uniformly **multi-select** (toggleable chips) to keep the UI, edit forms, offline sync, and chart aggregations simple.
-* **Server-Only Default Seeding:**
-  * On first **server** database initialization (when `tag_categories` is empty), the backend seeds `Place` (`sort_order = 0`), `Mood` (`sort_order = 1`), and `Context` (`sort_order = 2`) with generated UUIDv7 IDs and initial `server_seq` values so connected clients pull them automatically.
-  * Local-only clients (before connecting to a server) start with **no** auto-seeded categories so first sync never creates duplicate categories; users create whatever categories they want locally or pull the server defaults upon connecting.
+* **Server-Only Default Seeding & Opt-In Local Starter Tags:**
+  * On first **server** database initialization (when `tag_categories` is empty), the backend seeds `Mood` (`sort_order = 0`), `Trigger` (`sort_order = 1`), `Location` (`sort_order = 2`), and `Device` (`sort_order = 3`) with generated UUIDv7 IDs and initial `server_seq` values so connected clients pull them automatically.
+  * Local-only clients (before connecting to a server) start with **no** auto-seeded categories so first sync never creates duplicates; the Tags screen provides an opt-in 1-click **Load starter recovery tags** action that populates curated categories/tags while skipping case-insensitive duplicates.
 * **Soft-Delete Preservation Rules:**
   * **Soft-deleted tags & categories:** Hidden from new-entry/edit tag pickers, but **preserved (styled muted)** when rendering historical log entries and historical charts so deleting an outdated tag never erases past trigger history.
-  * **Soft-deleted habits:** Hidden from active views, timeline, and analytics. Deleting a habit does **not** cascade soft-deletes to its `log_entries`; clients filter out entries whose parent habit has `deleted_at != null` (matching the distributed invariant where another offline device could log an entry concurrently with a delete).
 
 ### 2.4 Two-Stage Capture (Low Friction)
 
 * **Quick-Log Flow:**
-  * **Urge:** 1-tap instant save directly from a habit card (`is_complete = 0`, `occurred_at = now`, `occurred_tz = local IANA tz`), immediately showing a toast with **Add details** and **Undo** (soft-delete) actions.
+  * **Urge:** 1-tap instant save directly from the **Porn-free streak** hero card (`is_complete = 0`, `occurred_at = now`, `occurred_tz = local IANA tz`), immediately showing a toast with **Add details** and **Undo** (soft-delete) actions.
   * **Relapse:** 1-tap trigger + lightweight confirmation prompt (to prevent accidental streak resets), saving with `is_complete = 0` and offering immediate **Add details** / **Undo**.
   * A global `+ Log` entry button also supports logging with a custom timestamp (backfilling) or completing details immediately (`is_complete = 1`).
 * **Follow-Up Completion & `is_complete` Rules:**
@@ -65,7 +63,7 @@
 
 ### 2.5 Analytics & Trigger Visualizations (Client-Side)
 
-All analytics are computed directly in the client from IndexedDB (Dexie) and scoped **strictly to one selected habit at a time** plus a time range selector (`30d` | `90d` | `All time`):
+All analytics are computed directly in the client from IndexedDB (Dexie) across the user's full recovery history, scoped by a time range selector (`30d` | `90d` | `All time`):
 
 1. **Frequency Trend & Rolling Average (Phase 1):** Daily/weekly urge and relapse counts alongside a 7-day rolling average, displayed alongside current and longest streaks so a single relapse does not erase long-term progress visibility.
 2. **Urge-to-Relapse Conversion Rate by Tag (Phase 1 / 2):** Dynamically grouped by any user-defined tag category.
@@ -78,9 +76,9 @@ All analytics are computed directly in the client from IndexedDB (Dexie) and sco
 * Neutral PWA name (**Cadence**) and minimal abstract wave/ring icon.
 * No in-app lock screen (relies on OS/device security) and no server-side Web Push infrastructure (in-app incomplete-logs badge only).
 * **Full JSON Export & Import (Phase 1):**
-  * **Export:** Produces a versioned JSON envelope (`{ "schema_version": 1, "exported_at": <utc_ms>, "data": { "habits": [...], "tag_categories": [...], "tags": [...], "log_entries": [...] } }`) containing **all rows including soft-delete tombstones** (`deleted_at != null`) for lossless backups.
+  * **Export:** Produces a versioned JSON envelope (`{ "schema_version": 1, "exported_at": <utc_ms>, "data": { "tracker_config": {...}|null, "tag_categories": [...], "tags": [...], "log_entries": [...] } }`) containing **all rows including soft-delete tombstones** (`deleted_at != null`) for lossless backups.
   * **Import:** Validates the payload and lets the user choose between:
-    * **Merge (LWW by UUID):** Upserts each record if missing locally or if `incoming.client_updated_at >= local.client_updated_at`.
+    * **Merge (LWW by UUID / singleton config):** Upserts each record if missing locally or if `incoming.client_updated_at >= local.client_updated_at`.
     * **Replace local DB:** Clears the local synced tables and loads the backup snapshot (resets `meta.lastServerSeq = 0`).
   * All imported/winning rows are enqueued into the local `outbox` so restored data propagates to the server once sync is active.
 
@@ -156,23 +154,18 @@ CREATE TABLE sessions (
     last_used_at INTEGER NOT NULL                    -- UTC epoch ms
 );
 
-CREATE TABLE habits (
-    id                TEXT PRIMARY KEY,              -- UUIDv7
-    name              TEXT NOT NULL,
-    description       TEXT,
-    color             TEXT NOT NULL,                 -- Hex or semantic token
-    started_at        INTEGER NOT NULL,              -- UTC epoch ms (streak baseline)
-    archived_at       INTEGER,                       -- Null if active; freezes streak when set
-    created_at        INTEGER NOT NULL,
+CREATE TABLE tracker_config (
+    id                TEXT PRIMARY KEY CHECK (id = 'default'),
+    started_at        INTEGER NOT NULL,              -- UTC epoch ms (porn-free streak baseline)
+    reminder_note     TEXT,                          -- Optional personal reminder ("why I'm staying porn-free")
     client_updated_at INTEGER NOT NULL,
-    deleted_at        INTEGER,                       -- Soft delete tombstone
     server_seq        INTEGER NOT NULL
 );
-CREATE INDEX idx_habits_server_seq ON habits(server_seq);
+CREATE INDEX idx_tracker_config_server_seq ON tracker_config(server_seq);
 
 CREATE TABLE tag_categories (
     id                TEXT PRIMARY KEY,              -- UUIDv7
-    name              TEXT NOT NULL,                 -- e.g. "Place", "Mood", "Context"
+    name              TEXT NOT NULL,                 -- e.g. "Mood", "Trigger", "Location", "Device"
     sort_order        INTEGER NOT NULL DEFAULT 0,    -- Display order in UI
     created_at        INTEGER NOT NULL,
     client_updated_at INTEGER NOT NULL,
@@ -196,7 +189,6 @@ CREATE INDEX idx_tags_category ON tags(category_id);
 
 CREATE TABLE log_entries (
     id                TEXT PRIMARY KEY,              -- UUIDv7
-    habit_id          TEXT NOT NULL REFERENCES habits(id),
     entry_type        TEXT NOT NULL CHECK (entry_type IN ('urge', 'relapse')),
     occurred_at       INTEGER NOT NULL,              -- UTC epoch ms
     occurred_tz       TEXT NOT NULL,                 -- IANA tz, e.g. "Europe/Rome"
@@ -210,26 +202,27 @@ CREATE TABLE log_entries (
     server_seq        INTEGER NOT NULL
 );
 CREATE INDEX idx_entries_server_seq ON log_entries(server_seq);
-CREATE INDEX idx_entries_habit_occurred ON log_entries(habit_id, occurred_at);
+CREATE INDEX idx_entries_occurred ON log_entries(occurred_at);
 ```
 
 *Note on duplicate tags/categories:* Do not enforce strict `UNIQUE` constraints on `tag_categories(name)` or `tags(category_id, label)` in SQLite, as two offline devices creating the same item independently would break sync pushes. Normalize comparisons by `lowercase(trim(name/label))` in the UI and optionally support merging duplicates later.
 
 ### 4.2 Dexie.js Schema (Frontend)
 
-Mirrors the four synced tables plus local-only `outbox` and `meta` tables (all local mutations write to the entity table and `outbox` inside a single Dexie readwrite transaction from day one):
+Mirrors the synced tables (`trackerConfig`, `tagCategories`, `tags`, `logEntries`) plus local-only `outbox` and `meta` tables (all local mutations write to the entity table and `outbox` inside a single Dexie readwrite transaction from day one):
 
 ```ts
-db.version(1).stores({
-  habits: 'id, archivedAt, deletedAt',
+db.version(2).stores({
+  habits: null,
+  trackerConfig: 'id',
   tagCategories: 'id, sortOrder, deletedAt',
   tags: 'id, categoryId, deletedAt',
   // *tagIds is a multiEntry index for fast tag-trigger analytics
-  logEntries: 'id, habitId, entryType, occurredAt, isComplete, deletedAt, *tagIds',
+  logEntries: 'id, entryType, occurredAt, isComplete, deletedAt, *tagIds',
 
   // Local-only tables
   outbox: 'recordKey, entityType, updatedAt', // recordKey = `${entityType}:${id}`
-  meta: 'key',                                // lastServerSeq, authToken, deviceId, theme, selectedHabitId
+  meta: 'key',                                // lastServerSeq, authToken, deviceId, theme
 });
 ```
 
@@ -258,17 +251,17 @@ db.version(1).stores({
 
 ### 5.3 Push & Pull Semantics
 
-* **Push Payload:** Flat arrays grouped by entity (`{ "habits": [...], "tag_categories": [...], "tags": [...], "log_entries": [...] }`).
+* **Push Payload:** Grouped by entity (`{ "tracker_config": {...}|null, "tag_categories": [...], "tags": [...], "log_entries": [...] }`).
 * **Server Push Processing (`BEGIN IMMEDIATE` transaction):**
-  1. Apply mutations in dependency order: `habits` → `tag_categories` → `tags` → `log_entries` (satisfies foreign key constraints).
+  1. Apply mutations in dependency order: `tracker_config` → `tag_categories` → `tags` → `log_entries` (satisfies foreign key constraints).
   2. For each record, compare `incoming.client_updated_at` against stored `client_updated_at`:
-     * **New row or `incoming >= stored`:** Increment `sync_meta.server_seq`, upsert row with the new `server_seq`, add `id` to `accepted`.
+     * **New row or `incoming >= stored`:** Increment `sync_meta.server_seq`, upsert row with the new `server_seq`, add `id` (or `"tracker_config:default"`) to `accepted`.
      * **`incoming < stored`:** Skip overwrite and return the winning server row in `conflicts`.
   3. Return `{ "server_seq": <int>, "accepted": [...], "conflicts": [...] }`.
 * **Server Pull Pagination (Unified `server_seq` Window):**
-  * Query the next `limit + 1` distinct `server_seq` values greater than `since` across all 4 tables (`UNION ALL` on `server_seq > :since ORDER BY server_seq ASC LIMIT :limit + 1`).
+  * Query the next `limit + 1` distinct `server_seq` values greater than `since` across all synced tables (`UNION ALL` on `server_seq > :since ORDER BY server_seq ASC LIMIT :limit + 1`).
   * If more than `limit` rows exist, `has_more = true` and `next_cursor` is the `limit`-th `server_seq`; otherwise `has_more = false` and `next_cursor` is the max returned `server_seq` (or `since` if empty).
-  * Fetch all rows in each of the 4 tables with `server_seq > :since AND server_seq <= :next_cursor`, returning `{ "habits": [...], "tag_categories": [...], "tags": [...], "log_entries": [...], "next_cursor": <int>, "has_more": <bool> }`. This guarantees zero skipped rows across tables.
+  * Fetch all rows in each synced table with `server_seq > :since AND server_seq <= :next_cursor`, returning `{ "tracker_config": {...}|null, "tag_categories": [...], "tags": [...], "log_entries": [...], "next_cursor": <int>, "has_more": <bool> }`. This guarantees zero skipped rows across tables.
 * **Client Sync Loop (Push before Pull):**
   * Triggered on app focus, `online` event, and debounced local writes (2–3s).
   * Keying `outbox` by `${entityType}:${id}` automatically coalesces rapid offline edits.
@@ -301,17 +294,17 @@ db.version(1).stores({
 ### Phase 1 — Shippable Local-First MVP + Sync-Ready Contracts (Current Target)
 
 * **Monorepo & Contracts:** Scaffold `server/` (Rust/Axum/SQLx migrations, `utoipa` DTOs for all Phase 1 & Phase 2 endpoints, OpenAPI exporter, `/api/health`, static SPA embed wiring) and `web/` (Solid.js 2.0, Solid UI v2, Tailwind CSS v4, Dexie.js, `vite-plugin-pwa`, generated TS types via `openapi-typescript`).
-* **Habits & Event-Sourced Streaks:** Multi-habit CRUD (create, edit, archive/unarchive, soft-delete) with live-ticking exact-duration current & longest streak clocks.
+* **Single-Focus Streak & Baseline:** Singleton `tracker_config` (baseline start date + optional personal reminder note) with a live-ticking exact-duration **Porn-free streak** hero dashboard.
 * **Two-Stage Quick-Log & Inbox:** 1-tap instant Urge logging (with Undo + Add details toast), 1-tap + confirmation Relapse logging, full log/backfill editor, and Incomplete Logs inbox with in-app badge and one-click "Mark complete".
-* **Tag Categories & Tags:** Full CRUD + drag/button reordering for multi-select tag categories and tags, with muted preservation of soft-deleted historical tags.
-* **Timeline & Core Analytics (ECharts):** Filterable chronological timeline + per-habit Analytics view featuring Frequency Trend & 7-day Rolling Average and Urge-to-Relapse Conversion Rate by Tag (`relapses / (urges + relapses)`, dimming `n < 3`).
-* **Local Persistence & Portability:** Dexie.js storage with transactional `outbox` recording already wired, plus versioned JSON Export (with tombstones) and Import (Merge LWW or Replace local DB).
-* **PWA & Aesthetic:** Neutral **Cadence** branding, dark-first minimalist theme with light/system toggle, responsive mobile + desktop layouts, service worker precaching.
+* **Tag Categories & Tags:** Full CRUD + button reordering for multi-select tag categories and tags, opt-in 1-click starter recovery tag loader, and muted preservation of soft-deleted historical tags.
+* **Timeline & Core Analytics (ECharts):** Filterable chronological timeline + Analytics view featuring Frequency Trend & 7-day Rolling Average and Urge-to-Relapse Conversion Rate by Tag (`relapses / (urges + relapses)`, dimming `n < 3`).
+* **Local Persistence & Portability:** Dexie.js v2 storage with transactional `outbox` recording already wired, plus versioned JSON Export (with tombstones) and Import (Merge LWW or Replace local DB).
+* **PWA & Aesthetic:** Discreet **Cadence** outer branding with explicit porn-recovery copy inside the UI, dark-first minimalist theme with light/system toggle, responsive mobile + desktop layouts, service worker precaching.
 
 ### Phase 2 — Multi-Device Sync & Heatmap
 
 * Per-device session auth (`login`, `logout`, `sessions` list & revoke) + login rate limiting + `X-Sync-Protocol` middleware.
 * Full delta sync (`push`/`pull` with unified `server_seq` pagination) & background client sync loop with LWW conflict toast for overwritten `thoughts`.
-* Server-side default seeding of `Place`, `Mood`, `Context` on first DB init + `GET /api/export`.
+* Server-side default seeding of `Mood`, `Trigger`, `Location`, `Device` on first DB init + `GET /api/export`.
 * Day-of-week × hour-of-day 7×24 ECharts heatmap (resolved via `occurred_tz`).
 * Automated SQLite `VACUUM INTO` backup task & Dockerfile/deployment guide.

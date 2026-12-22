@@ -8,9 +8,9 @@ use sqlx::SqlitePool;
 use utoipa::OpenApi;
 
 use crate::dto::{
-    EntryType, ErrorResponse, ExportEnvelope, HabitDto, HealthResponse, LoginRequest,
-    LoginResponse, LogEntryDto, SYNC_PROTOCOL_VERSION, SessionInfo, SyncConflict, SyncEntityBatch,
-    SyncPullQuery, SyncPullResponse, SyncPushResponse, TagCategoryDto, TagDto,
+    EntryType, ErrorResponse, ExportEnvelope, HealthResponse, LogEntryDto, LoginRequest,
+    LoginResponse, SYNC_PROTOCOL_VERSION, SessionInfo, SyncConflict, SyncEntityBatch,
+    SyncPullQuery, SyncPullResponse, SyncPushResponse, TagCategoryDto, TagDto, TrackerConfigDto,
 };
 
 #[derive(Clone)]
@@ -27,7 +27,7 @@ struct WebAssets;
     info(
         title = "Cadence Sync & Self-Hosted API",
         version = "0.1.0",
-        description = "Single-user offline-first habit & urge tracker backend API."
+        description = "Single-user offline-first porn addiction recovery & urge tracker backend API."
     ),
     paths(
         health,
@@ -41,7 +41,7 @@ struct WebAssets;
     ),
     components(schemas(
         EntryType,
-        HabitDto,
+        TrackerConfigDto,
         TagCategoryDto,
         TagDto,
         LogEntryDto,
@@ -287,9 +287,10 @@ mod tests {
         assert_eq!(
             seeded,
             vec![
-                ("Place".to_string(), 0),
-                ("Mood".to_string(), 1),
-                ("Context".to_string(), 2),
+                ("Mood".to_string(), 0),
+                ("Trigger".to_string(), 1),
+                ("Location".to_string(), 2),
+                ("Device".to_string(), 3),
             ]
         );
 
@@ -298,7 +299,33 @@ mod tests {
                 .fetch_one(&pool)
                 .await
                 .expect("query server_seq");
-        assert_eq!(server_seq, 3);
+        assert_eq!(server_seq, 4);
+
+        // Verify singleton tracker_config accepts 'default' and rejects any other id
+        sqlx::query(
+            "INSERT INTO tracker_config (id, started_at, reminder_note, client_updated_at, server_seq)
+             VALUES ('default', 1700000000000, 'Stay clear', 1700000000000, 5)",
+        )
+        .execute(&pool)
+        .await
+        .expect("insert default tracker_config");
+
+        let invalid_config_res = sqlx::query(
+            "INSERT INTO tracker_config (id, started_at, reminder_note, client_updated_at, server_seq)
+             VALUES ('other', 1700000000000, NULL, 1700000000000, 6)",
+        )
+        .execute(&pool)
+        .await;
+        assert!(invalid_config_res.is_err(), "tracker_config must enforce id = 'default'");
+
+        // Verify log_entries accepts inserts without habit_id
+        sqlx::query(
+            "INSERT INTO log_entries (id, entry_type, occurred_at, occurred_tz, intensity, tag_ids, thoughts, is_complete, created_at, client_updated_at, deleted_at, server_seq)
+             VALUES ('01900000-0000-7000-8000-000000000001', 'urge', 1700000001000, 'UTC', 3, '[]', NULL, 0, 1700000001000, 1700000001000, NULL, 6)",
+        )
+        .execute(&pool)
+        .await
+        .expect("insert log_entry without habit_id");
 
         let app = build_router(AppState { db: pool });
         let response = app
@@ -325,5 +352,15 @@ mod tests {
         ] {
             assert!(paths.contains_key(expected), "missing path {expected}");
         }
+
+        let schemas = json["components"]["schemas"]
+            .as_object()
+            .expect("schemas map");
+        assert!(schemas.contains_key("TrackerConfigDto"), "missing TrackerConfigDto");
+        assert!(!schemas.contains_key("HabitDto"), "HabitDto should be removed");
+        let log_props = schemas["LogEntryDto"]["properties"]
+            .as_object()
+            .expect("LogEntryDto properties");
+        assert!(!log_props.contains_key("habit_id"), "habit_id should be removed from LogEntryDto");
     }
 }

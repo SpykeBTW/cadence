@@ -1,15 +1,18 @@
 import { getLocalTimezone } from '../domain/time';
-import type {
-  EntryType,
-  Habit,
-  LogEntry,
-  SyncEntityType,
-  Tag,
-  TagCategory,
-  ThemePreference,
+import {
+  STARTER_TAG_PRESETS,
+  type EntryType,
+  type LogEntry,
+  type SyncEntityType,
+  type Tag,
+  type TagCategory,
+  type ThemePreference,
+  type TrackerConfig,
 } from '../domain/types';
 import { uuidv7 } from '../domain/uuidv7';
 import { type CadenceDB, db as defaultDb } from './schema';
+
+export const DEFAULT_TRACKER_CONFIG_ID = 'default' as const;
 
 function outboxKey(entityType: SyncEntityType, id: string): string {
   return `${entityType}:${id}`;
@@ -30,103 +33,65 @@ async function enqueueOutbox(
 }
 
 // ---------------------------------------------------------------------------
-// Habits
+// Tracker Config (Singleton)
 // ---------------------------------------------------------------------------
 
-export interface CreateHabitInput {
-  name: string;
-  description?: string | null;
-  color: string;
-  startedAt?: number;
-}
-
-export async function createHabit(
-  input: CreateHabitInput,
+export async function ensureTrackerConfig(
   database: CadenceDB = defaultDb,
-): Promise<Habit> {
+): Promise<TrackerConfig> {
   const now = Date.now();
-  const habit: Habit = {
-    id: uuidv7(now),
-    name: input.name.trim(),
-    description: input.description?.trim() || null,
-    color: input.color,
-    startedAt: input.startedAt ?? now,
-    archivedAt: null,
-    createdAt: now,
-    clientUpdatedAt: now,
-    deletedAt: null,
-    serverSeq: null,
-  };
-
-  await database.transaction('rw', database.habits, database.outbox, async () => {
-    await database.habits.put(habit);
-    await enqueueOutbox(database, 'habit', habit.id, now);
+  let config!: TrackerConfig;
+  await database.transaction('rw', database.trackerConfig, database.outbox, async () => {
+    const existing = await database.trackerConfig.get(DEFAULT_TRACKER_CONFIG_ID);
+    if (existing) {
+      config = existing;
+      return;
+    }
+    config = {
+      id: DEFAULT_TRACKER_CONFIG_ID,
+      startedAt: now,
+      reminderNote: null,
+      clientUpdatedAt: now,
+      serverSeq: null,
+    };
+    await database.trackerConfig.put(config);
+    await enqueueOutbox(database, 'tracker_config', DEFAULT_TRACKER_CONFIG_ID, now);
   });
-  return habit;
+  return config;
 }
 
-export interface UpdateHabitInput {
-  name?: string;
-  description?: string | null;
-  color?: string;
+export interface UpdateTrackerConfigInput {
   startedAt?: number;
-  archivedAt?: number | null;
+  reminderNote?: string | null;
 }
 
-export async function updateHabit(
-  id: string,
-  patch: UpdateHabitInput,
+export async function updateTrackerConfig(
+  patch: UpdateTrackerConfigInput,
   database: CadenceDB = defaultDb,
-): Promise<Habit | null> {
+): Promise<TrackerConfig> {
   const now = Date.now();
-  let updated: Habit | null = null;
-  await database.transaction('rw', database.habits, database.outbox, async () => {
-    const existing = await database.habits.get(id);
-    if (!existing) return;
+  let updated!: TrackerConfig;
+  await database.transaction('rw', database.trackerConfig, database.outbox, async () => {
+    const existing = (await database.trackerConfig.get(DEFAULT_TRACKER_CONFIG_ID)) ?? {
+      id: DEFAULT_TRACKER_CONFIG_ID,
+      startedAt: now,
+      reminderNote: null,
+      clientUpdatedAt: now,
+      serverSeq: null,
+    };
     updated = {
       ...existing,
-      name: patch.name !== undefined ? patch.name.trim() : existing.name,
-      description:
-        patch.description !== undefined
-          ? patch.description?.trim() || null
-          : existing.description,
-      color: patch.color !== undefined ? patch.color : existing.color,
       startedAt: patch.startedAt !== undefined ? patch.startedAt : existing.startedAt,
-      archivedAt: patch.archivedAt !== undefined ? patch.archivedAt : existing.archivedAt,
+      reminderNote:
+        patch.reminderNote !== undefined
+          ? patch.reminderNote?.trim() || null
+          : existing.reminderNote,
       clientUpdatedAt: now,
     };
-    await database.habits.put(updated);
-    await enqueueOutbox(database, 'habit', id, now);
+    await database.trackerConfig.put(updated);
+    await enqueueOutbox(database, 'tracker_config', DEFAULT_TRACKER_CONFIG_ID, now);
   });
   return updated;
-}
-
-export async function archiveHabit(
-  id: string,
-  archive: boolean,
-  database: CadenceDB = defaultDb,
-): Promise<Habit | null> {
-  return updateHabit(id, { archivedAt: archive ? Date.now() : null }, database);
-}
-
-/**
- * Soft-deletes a habit without cascading deletes to log_entries (Spec §2.3).
- */
-export async function softDeleteHabit(
-  id: string,
-  database: CadenceDB = defaultDb,
-): Promise<void> {
-  const now = Date.now();
-  await database.transaction('rw', database.habits, database.outbox, async () => {
-    const existing = await database.habits.get(id);
-    if (!existing) return;
-    await database.habits.put({
-      ...existing,
-      deletedAt: now,
-      clientUpdatedAt: now,
-    });
-    await enqueueOutbox(database, 'habit', id, now);
-  });
 }
 
 // ---------------------------------------------------------------------------
@@ -270,12 +235,91 @@ export async function softDeleteTag(id: string, database: CadenceDB = defaultDb)
   });
 }
 
+export async function loadStarterTagPresets(
+  database: CadenceDB = defaultDb,
+): Promise<{ categoriesAdded: number; tagsAdded: number }> {
+  const now = Date.now();
+  let categoriesAdded = 0;
+  let tagsAdded = 0;
+
+  await database.transaction(
+    'rw',
+    database.tagCategories,
+    database.tags,
+    database.outbox,
+    async () => {
+      const existingCats = await database.tagCategories
+        .filter((c) => c.deletedAt === null)
+        .toArray();
+      const existingTags = await database.tags.filter((t) => t.deletedAt === null).toArray();
+
+      const catByNormalizedName = new Map<string, TagCategory>();
+      let maxOrder = -1;
+      for (const c of existingCats) {
+        catByNormalizedName.set(c.name.trim().toLowerCase(), c);
+        if (c.sortOrder > maxOrder) maxOrder = c.sortOrder;
+      }
+
+      const tagKeysByCat = new Map<string, Set<string>>();
+      for (const t of existingTags) {
+        const set = tagKeysByCat.get(t.categoryId) ?? new Set<string>();
+        set.add(t.label.trim().toLowerCase());
+        tagKeysByCat.set(t.categoryId, set);
+      }
+
+      for (const preset of STARTER_TAG_PRESETS) {
+        const normCat = preset.category.trim().toLowerCase();
+        let cat = catByNormalizedName.get(normCat);
+        if (!cat) {
+          maxOrder += 1;
+          cat = {
+            id: uuidv7(now),
+            name: preset.category,
+            sortOrder: maxOrder,
+            createdAt: now,
+            clientUpdatedAt: now,
+            deletedAt: null,
+            serverSeq: null,
+          };
+          await database.tagCategories.put(cat);
+          await enqueueOutbox(database, 'tag_category', cat.id, now);
+          catByNormalizedName.set(normCat, cat);
+          categoriesAdded += 1;
+        }
+
+        const existingLabels = tagKeysByCat.get(cat.id) ?? new Set<string>();
+        tagKeysByCat.set(cat.id, existingLabels);
+
+        for (const label of preset.tags) {
+          const normLabel = label.trim().toLowerCase();
+          if (existingLabels.has(normLabel)) continue;
+          const tag: Tag = {
+            id: uuidv7(now),
+            categoryId: cat.id,
+            label,
+            color: null,
+            createdAt: now,
+            clientUpdatedAt: now,
+            deletedAt: null,
+            serverSeq: null,
+          };
+          await database.tags.put(tag);
+          await enqueueOutbox(database, 'tag', tag.id, now);
+          existingLabels.add(normLabel);
+          tagsAdded += 1;
+        }
+      }
+    },
+  );
+
+  return { categoriesAdded, tagsAdded };
+}
+
 // ---------------------------------------------------------------------------
 // Log Entries
 // ---------------------------------------------------------------------------
 
 export interface CreateLogEntryInput {
-  habitId: string;
   entryType: EntryType;
   occurredAt?: number;
   occurredTz?: string;
@@ -292,7 +336,6 @@ export async function createLogEntry(
   const now = Date.now();
   const entry: LogEntry = {
     id: uuidv7(now),
-    habitId: input.habitId,
     entryType: input.entryType,
     occurredAt: input.occurredAt ?? now,
     occurredTz: input.occurredTz ?? getLocalTimezone(),
@@ -314,7 +357,6 @@ export async function createLogEntry(
 }
 
 export interface UpdateLogEntryInput {
-  habitId?: string;
   entryType?: EntryType;
   occurredAt?: number;
   occurredTz?: string;
@@ -336,7 +378,6 @@ export async function updateLogEntry(
     if (!existing) return;
     updated = {
       ...existing,
-      habitId: patch.habitId ?? existing.habitId,
       entryType: patch.entryType ?? existing.entryType,
       occurredAt: patch.occurredAt ?? existing.occurredAt,
       occurredTz: patch.occurredTz ?? existing.occurredTz,

@@ -1,22 +1,23 @@
 import type { SyncEntityType } from '../domain/types';
 import {
   type ExportEnvelopeDto,
-  fromHabitDto,
   fromLogEntryDto,
   fromTagCategoryDto,
   fromTagDto,
-  toHabitDto,
+  fromTrackerConfigDto,
   toLogEntryDto,
   toTagCategoryDto,
   toTagDto,
+  toTrackerConfigDto,
 } from './mappers';
+import { DEFAULT_TRACKER_CONFIG_ID } from './repository';
 import { type CadenceDB, db as defaultDb } from './schema';
 
 export type ImportMode = 'merge' | 'replace';
 
 export interface ImportSummary {
   mode: ImportMode;
-  habitsImported: number;
+  configImported: boolean;
   categoriesImported: number;
   tagsImported: number;
   entriesImported: number;
@@ -32,8 +33,8 @@ export const SUPPORTED_EXPORT_SCHEMA_VERSION = 1;
 export async function exportDatabaseToEnvelope(
   database: CadenceDB = defaultDb,
 ): Promise<ExportEnvelopeDto> {
-  const [habits, tagCategories, tags, logEntries] = await Promise.all([
-    database.habits.toArray(),
+  const [config, tagCategories, tags, logEntries] = await Promise.all([
+    database.trackerConfig.get(DEFAULT_TRACKER_CONFIG_ID),
     database.tagCategories.toArray(),
     database.tags.toArray(),
     database.logEntries.toArray(),
@@ -43,7 +44,7 @@ export async function exportDatabaseToEnvelope(
     schema_version: SUPPORTED_EXPORT_SCHEMA_VERSION,
     exported_at: Date.now(),
     data: {
-      habits: habits.map(toHabitDto),
+      tracker_config: config ? toTrackerConfigDto(config) : null,
       tag_categories: tagCategories.map(toTagCategoryDto),
       tags: tags.map(toTagDto),
       log_entries: logEntries.map(toLogEntryDto),
@@ -65,7 +66,14 @@ export function validateExportEnvelope(raw: unknown): ExportEnvelopeDto {
     throw new Error('Backup file is missing the "data" payload.');
   }
   const data = obj.data as Record<string, unknown>;
-  for (const key of ['habits', 'tag_categories', 'tags', 'log_entries']) {
+  if (
+    data.tracker_config !== undefined &&
+    data.tracker_config !== null &&
+    typeof data.tracker_config !== 'object'
+  ) {
+    throw new Error('Backup field "data.tracker_config" must be an object or null.');
+  }
+  for (const key of ['tag_categories', 'tags', 'log_entries']) {
     if (data[key] !== undefined && !Array.isArray(data[key])) {
       throw new Error(`Backup field "data.${key}" must be an array.`);
     }
@@ -75,7 +83,7 @@ export function validateExportEnvelope(raw: unknown): ExportEnvelopeDto {
 
 /**
  * Imports a validated ExportEnvelope using either:
- * - `merge`: LWW per UUIDv7 (accepts incoming if missing or incoming.client_updated_at >= local.clientUpdatedAt)
+ * - `merge`: LWW per UUIDv7 / singleton config (accepts incoming if missing or incoming.client_updated_at >= local.clientUpdatedAt)
  * - `replace`: clears synced tables and loads backup snapshot, resetting `meta.lastServerSeq` to 0
  *
  * All winning/imported records are enqueued into `outbox` so restored data syncs to the server.
@@ -86,14 +94,16 @@ export async function importDatabaseFromEnvelope(
   database: CadenceDB = defaultDb,
 ): Promise<ImportSummary> {
   const envelope = validateExportEnvelope(raw);
-  const incomingHabits = (envelope.data.habits ?? []).map(fromHabitDto);
+  const incomingConfig = envelope.data.tracker_config
+    ? fromTrackerConfigDto(envelope.data.tracker_config)
+    : null;
   const incomingCategories = (envelope.data.tag_categories ?? []).map(fromTagCategoryDto);
   const incomingTags = (envelope.data.tags ?? []).map(fromTagDto);
   const incomingEntries = (envelope.data.log_entries ?? []).map(fromLogEntryDto);
 
   const summary: ImportSummary = {
     mode,
-    habitsImported: 0,
+    configImported: false,
     categoriesImported: 0,
     tagsImported: 0,
     entriesImported: 0,
@@ -112,7 +122,7 @@ export async function importDatabaseFromEnvelope(
   await database.transaction(
     'rw',
     [
-      database.habits,
+      database.trackerConfig,
       database.tagCategories,
       database.tags,
       database.logEntries,
@@ -122,7 +132,7 @@ export async function importDatabaseFromEnvelope(
     async () => {
       if (mode === 'replace') {
         await Promise.all([
-          database.habits.clear(),
+          database.trackerConfig.clear(),
           database.tagCategories.clear(),
           database.tags.clear(),
           database.logEntries.clear(),
@@ -130,10 +140,10 @@ export async function importDatabaseFromEnvelope(
         ]);
         await database.meta.put({ key: 'lastServerSeq', value: 0 });
 
-        for (const h of incomingHabits) {
-          await database.habits.put(h);
-          await enqueue('habit', h.id, h.clientUpdatedAt);
-          summary.habitsImported += 1;
+        if (incomingConfig) {
+          await database.trackerConfig.put(incomingConfig);
+          await enqueue('tracker_config', DEFAULT_TRACKER_CONFIG_ID, incomingConfig.clientUpdatedAt);
+          summary.configImported = true;
         }
         for (const c of incomingCategories) {
           await database.tagCategories.put(c);
@@ -153,13 +163,13 @@ export async function importDatabaseFromEnvelope(
         return;
       }
 
-      // Merge mode (LWW by UUID)
-      for (const h of incomingHabits) {
-        const local = await database.habits.get(h.id);
-        if (!local || h.clientUpdatedAt >= local.clientUpdatedAt) {
-          await database.habits.put(h);
-          await enqueue('habit', h.id, h.clientUpdatedAt);
-          summary.habitsImported += 1;
+      // Merge mode (LWW by UUID / singleton config)
+      if (incomingConfig) {
+        const local = await database.trackerConfig.get(DEFAULT_TRACKER_CONFIG_ID);
+        if (!local || incomingConfig.clientUpdatedAt >= local.clientUpdatedAt) {
+          await database.trackerConfig.put(incomingConfig);
+          await enqueue('tracker_config', DEFAULT_TRACKER_CONFIG_ID, incomingConfig.clientUpdatedAt);
+          summary.configImported = true;
         } else {
           summary.skippedOlder += 1;
         }

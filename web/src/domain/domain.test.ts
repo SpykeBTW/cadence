@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { computeConversionByCategory, computeFrequencyTrend } from './analytics';
-import { computeHabitStreaks, formatDurationCompact } from './streaks';
-import { DAY_MS, HOUR_MS, type Habit, type LogEntry, type Tag, type TagCategory } from './types';
+import { computeStreaks, formatDurationCompact } from './streaks';
+import { DAY_MS, HOUR_MS, type LogEntry, type Tag, type TagCategory } from './types';
 import { uuidv7 } from './uuidv7';
 
 describe('uuidv7', () => {
@@ -19,19 +19,14 @@ describe('uuidv7', () => {
   });
 });
 
-describe('computeHabitStreaks', () => {
+describe('computeStreaks', () => {
   const base = 1_760_000_000_000;
 
   it('derives current and longest streaks cleanly with no relapses', () => {
-    const stats = computeHabitStreaks(
-      { startedAt: base, archivedAt: null },
-      [],
-      base + 5 * DAY_MS + 3 * HOUR_MS,
-    );
+    const stats = computeStreaks(base, [], base + 5 * DAY_MS + 3 * HOUR_MS);
     expect(stats.currentMs).toBe(5 * DAY_MS + 3 * HOUR_MS);
     expect(stats.longestMs).toBe(5 * DAY_MS + 3 * HOUR_MS);
     expect(stats.relapseCount).toBe(0);
-    expect(stats.isFrozen).toBe(false);
     expect(formatDurationCompact(stats.currentMs)).toBe('5d 3h 0m');
   });
 
@@ -48,21 +43,21 @@ describe('computeHabitStreaks', () => {
       { entryType: 'relapse' as const, occurredAt: base + 12 * DAY_MS, deletedAt: null },
     ];
 
-    const stats = computeHabitStreaks({ startedAt: base, archivedAt: null }, entries, now);
+    const stats = computeStreaks(base, entries, now);
     expect(stats.relapseCount).toBe(1);
     expect(stats.longestMs).toBe(12 * DAY_MS);
     expect(stats.currentMs).toBe(8 * DAY_MS);
   });
 
-  it('freezes current streak at archivedAt when a habit is archived', () => {
-    const archivedAt = base + 10 * DAY_MS;
-    const now = base + 30 * DAY_MS;
+  it('ignores relapses occurring after nowMs', () => {
+    const now = base + 10 * DAY_MS;
     const entries = [
       { entryType: 'relapse' as const, occurredAt: base + 4 * DAY_MS, deletedAt: null },
+      { entryType: 'relapse' as const, occurredAt: base + 15 * DAY_MS, deletedAt: null },
     ];
 
-    const stats = computeHabitStreaks({ startedAt: base, archivedAt }, entries, now);
-    expect(stats.isFrozen).toBe(true);
+    const stats = computeStreaks(base, entries, now);
+    expect(stats.relapseCount).toBe(1);
     expect(stats.currentMs).toBe(6 * DAY_MS);
     expect(stats.longestMs).toBe(6 * DAY_MS);
   });
@@ -70,18 +65,7 @@ describe('computeHabitStreaks', () => {
 
 describe('analytics', () => {
   const now = Date.UTC(2026, 11, 12, 12, 0, 0);
-  const habit: Habit = {
-    id: 'h1',
-    name: 'Late-night scrolling',
-    description: null,
-    color: '#2dd4bf',
-    startedAt: now - 20 * DAY_MS,
-    archivedAt: null,
-    createdAt: now - 20 * DAY_MS,
-    clientUpdatedAt: now - 20 * DAY_MS,
-    deletedAt: null,
-    serverSeq: null,
-  };
+  const startedAt = now - 20 * DAY_MS;
 
   const categories: TagCategory[] = [
     {
@@ -123,10 +107,9 @@ describe('analytics', () => {
     entryType: 'urge' | 'relapse',
     daysAgo: number,
     tagIds: string[],
-    habitId = 'h1',
+    deletedAt: number | null = null,
   ): LogEntry => ({
     id,
-    habitId,
     entryType,
     occurredAt: now - daysAgo * DAY_MS,
     occurredTz: 'UTC',
@@ -136,7 +119,7 @@ describe('analytics', () => {
     isComplete: 1,
     createdAt: now - daysAgo * DAY_MS,
     clientUpdatedAt: now - daysAgo * DAY_MS,
-    deletedAt: null,
+    deletedAt,
     serverSeq: null,
   });
 
@@ -163,15 +146,15 @@ describe('analytics', () => {
     expect(rowT2.isLowSample).toBe(true);
   });
 
-  it('scopes frequency trend strictly to one habit and computes 7d rolling average', () => {
+  it('excludes soft-deleted entries and computes 7d rolling average', () => {
     const entries: LogEntry[] = [
-      mkEntry('e1', 'urge', 1, ['t1'], 'h1'),
-      mkEntry('e2', 'relapse', 1, ['t1'], 'h1'),
-      mkEntry('e3', 'urge', 0, ['t1'], 'h1'),
-      mkEntry('other', 'relapse', 0, ['t1'], 'h2'), // different habit -> excluded
+      mkEntry('e1', 'urge', 1, ['t1']),
+      mkEntry('e2', 'relapse', 1, ['t1']),
+      mkEntry('e3', 'urge', 0, ['t1']),
+      mkEntry('deleted', 'relapse', 0, ['t1'], now - 500),
     ];
 
-    const points = computeFrequencyTrend(habit, entries, '30d', now, 'UTC');
+    const points = computeFrequencyTrend(startedAt, entries, '30d', now, 'UTC');
     expect(points).toHaveLength(30);
     const last = points[points.length - 1];
     expect(last.urges).toBe(1);

@@ -1,12 +1,11 @@
 import { For, Show, createMemo, createSignal } from 'solid-js';
 import { softDeleteLogEntry } from '../db/repository';
 import { formatEntryTimestamp } from '../domain/time';
-import type { EntryType, Habit, LogEntry, Tag, TagCategory } from '../domain/types';
+import type { EntryType, LogEntry, Tag, TagCategory } from '../domain/types';
 import { IconClock, IconEdit, IconPlus, IconTrash } from '../components/Icons';
 import { useToast } from '../components/ToastContext';
 
 export interface TimelinePageProps {
-  habits: Habit[];
   categories: TagCategory[];
   tags: Tag[];
   entries: LogEntry[];
@@ -16,37 +15,27 @@ export interface TimelinePageProps {
 
 export function TimelinePage(props: TimelinePageProps) {
   const toast = useToast();
-  const [habitFilter, setHabitFilter] = createSignal<string>('all');
   const [typeFilter, setTypeFilter] = createSignal<'all' | EntryType>('all');
   const [query, setQuery] = createSignal('');
 
-  const validHabits = createMemo(() =>
-    props.habits.filter((h) => h.deletedAt === null),
-  );
-  const habitMap = createMemo(() => new Map(validHabits().map((h) => [h.id, h])));
   const tagMap = createMemo(() => new Map(props.tags.map((t) => [t.id, t])));
   const catMap = createMemo(() => new Map(props.categories.map((c) => [c.id, c])));
 
   const filteredEntries = createMemo(() => {
     const q = query().trim().toLowerCase();
-    const hFilter = habitFilter();
     const tFilter = typeFilter();
-    const hMap = habitMap();
     const tMap = tagMap();
 
     return props.entries
       .filter((e) => {
         if (e.deletedAt !== null) return false;
-        if (!hMap.has(e.habitId)) return false;
-        if (hFilter !== 'all' && e.habitId !== hFilter) return false;
         if (tFilter !== 'all' && e.entryType !== tFilter) return false;
         if (q) {
           const inThoughts = (e.thoughts ?? '').toLowerCase().includes(q);
           const inTags = e.tagIds.some((id) =>
             (tMap.get(id)?.label ?? '').toLowerCase().includes(q),
           );
-          const inHabit = (hMap.get(e.habitId)?.name ?? '').toLowerCase().includes(q);
-          if (!inThoughts && !inTags && !inHabit) return false;
+          if (!inThoughts && !inTags) return false;
         }
         return true;
       })
@@ -71,32 +60,14 @@ export function TimelinePage(props: TimelinePageProps) {
         <button
           type="button"
           onClick={props.onNewEntry}
-          disabled={validHabits().length === 0}
-          class="inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-on-accent transition hover:brightness-105 disabled:opacity-40"
+          class="inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-on-accent transition hover:brightness-105"
         >
           <IconPlus size={16} />
           Log entry
         </button>
       </div>
 
-      <div class="cadence-card grid gap-3 rounded-2xl p-3.5 sm:grid-cols-3">
-        <select
-          aria-label="Filter by habit"
-          value={habitFilter()}
-          onChange={(e) => setHabitFilter(e.currentTarget.value)}
-          class="rounded-xl border border-border bg-surface-subtle px-3 py-2 text-xs font-medium text-ink focus:border-accent focus:outline-none"
-        >
-          <option value="all">All habits</option>
-          <For each={validHabits()}>
-            {(h) => (
-              <option value={h.id}>
-                {h.name}
-                {h.archivedAt ? ' (Archived)' : ''}
-              </option>
-            )}
-          </For>
-        </select>
-
+      <div class="cadence-card grid gap-3 rounded-2xl p-3.5 sm:grid-cols-2">
         <div class="grid grid-cols-3 gap-1 rounded-xl border border-border bg-surface-subtle p-1">
           <For each={['all', 'urge', 'relapse'] as const}>
             {(t) => (
@@ -133,7 +104,8 @@ export function TimelinePage(props: TimelinePageProps) {
             </div>
             <h2 class="mt-4 text-base font-semibold text-ink">No matching entries</h2>
             <p class="mt-1.5 max-w-sm text-sm text-ink-muted">
-              Log an urge or relapse from Streaks or adjust your filters to see past entries here.
+              Log an urge or relapse from the Streak screen or adjust your filters to see past
+              entries here.
             </p>
           </div>
         }
@@ -141,7 +113,6 @@ export function TimelinePage(props: TimelinePageProps) {
         <div class="space-y-3">
           <For each={filteredEntries()}>
             {(entry) => {
-              const habit = () => habitMap().get(entry.habitId);
               const resolvedTags = () =>
                 entry.tagIds
                   .map((id) => {
@@ -159,11 +130,6 @@ export function TimelinePage(props: TimelinePageProps) {
                 <article class="cadence-card rounded-2xl p-4 transition hover:border-border-strong">
                   <div class="flex items-start justify-between gap-3">
                     <div class="flex flex-wrap items-center gap-2">
-                      <span
-                        class="h-2.5 w-2.5 shrink-0 rounded-full"
-                        style={{ 'background-color': habit()?.color ?? '#94a3b8' }}
-                      />
-                      <span class="text-sm font-semibold text-ink">{habit()?.name}</span>
                       <span
                         class={`rounded-md px-2 py-0.5 text-[11px] font-semibold uppercase ${
                           entry.entryType === 'urge'
@@ -219,7 +185,11 @@ export function TimelinePage(props: TimelinePageProps) {
                                 ? 'rounded-lg border border-dashed border-border bg-surface-subtle/60 px-2 py-0.5 text-xs text-ink-faint'
                                 : 'rounded-lg border border-border bg-surface-subtle px-2 py-0.5 text-xs text-ink-muted'
                             }
-                            title={isMuted ? 'Archived tag preserved for historical context' : undefined}
+                            title={
+                              isMuted
+                                ? 'Archived tag preserved for historical context'
+                                : undefined
+                            }
                           >
                             {tag.label}
                           </span>

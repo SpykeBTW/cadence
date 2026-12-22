@@ -1,15 +1,10 @@
 export type EntryType = 'urge' | 'relapse';
 
-export interface Habit {
-  id: string;
-  name: string;
-  description: string | null;
-  color: string;
+export interface TrackerConfig {
+  id: 'default';
   startedAt: number;
-  archivedAt: number | null;
-  createdAt: number;
+  reminderNote: string | null;
   clientUpdatedAt: number;
-  deletedAt: number | null;
   serverSeq: number | null;
 }
 
@@ -36,7 +31,6 @@ export interface Tag {
 
 export interface LogEntry {
   id: string;
-  habitId: string;
   entryType: EntryType;
   occurredAt: number;
   occurredTz: string;
@@ -50,7 +44,7 @@ export interface LogEntry {
   serverSeq: number | null;
 }
 
-export type SyncEntityType = 'habit' | 'tag_category' | 'tag' | 'log_entry';
+export type SyncEntityType = 'tracker_config' | 'tag_category' | 'tag' | 'log_entry';
 
 export interface OutboxRecord {
   recordKey: string; // `${entityType}:${id}`
@@ -68,16 +62,31 @@ export type TimeRangeKey = '30d' | '90d' | 'all';
 
 export type ThemePreference = 'dark' | 'light' | 'system';
 
-export const HABIT_COLOR_SWATCHES = [
-  { name: 'Seafoam', hex: '#2dd4bf' },
-  { name: 'Sky', hex: '#38bdf8' },
-  { name: 'Sage', hex: '#4ade80' },
-  { name: 'Amber', hex: '#e0a526' },
-  { name: 'Terracotta', hex: '#ea7c4e' },
-  { name: 'Coral', hex: '#e06c65' },
-  { name: 'Ocean', hex: '#0ea5e9' },
-  { name: 'Slate', hex: '#94a3b8' },
-] as const;
+export const STARTER_TAG_PRESETS: ReadonlyArray<{ category: string; tags: readonly string[] }> = [
+  {
+    category: 'Mood',
+    tags: ['Bored', 'Stressed', 'Lonely', 'Anxious', 'Tired', 'Frustrated', 'Aroused'],
+  },
+  {
+    category: 'Trigger',
+    tags: [
+      'Social media',
+      'Late-night scrolling',
+      'Alone at home',
+      'Procrastinating',
+      "Can't sleep",
+      'After conflict',
+    ],
+  },
+  {
+    category: 'Location',
+    tags: ['Bed', 'Desk', 'Couch', 'Bathroom'],
+  },
+  {
+    category: 'Device',
+    tags: ['Phone', 'Laptop', 'Tablet'],
+  },
+];
 
 export const DAY_MS = 86_400_000;
 export const HOUR_MS = 3_600_000;

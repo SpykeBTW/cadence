@@ -5,16 +5,18 @@ import {
   type ImportMode,
   type ImportSummary,
 } from '../db/exportImport';
+import { formatDateShort } from '../domain/time';
 import type {
-  Habit,
   LogEntry,
   OutboxRecord,
   Tag,
   TagCategory,
   ThemePreference,
+  TrackerConfig,
 } from '../domain/types';
 import {
   IconDownload,
+  IconEdit,
   IconMonitor,
   IconMoon,
   IconSun,
@@ -25,7 +27,8 @@ import { useToast } from '../components/ToastContext';
 export interface SettingsPageProps {
   theme: ThemePreference;
   onChangeTheme: (theme: ThemePreference) => void;
-  habits: Habit[];
+  trackerConfig: TrackerConfig | null;
+  onEditBaseline: () => void;
   categories: TagCategory[];
   tags: Tag[];
   entries: LogEntry[];
@@ -43,12 +46,10 @@ export function SettingsPage(props: SettingsPageProps) {
 
   const stats = createMemo(() => {
     const tombstones =
-      props.habits.filter((x) => x.deletedAt !== null).length +
       props.categories.filter((x) => x.deletedAt !== null).length +
       props.tags.filter((x) => x.deletedAt !== null).length +
       props.entries.filter((x) => x.deletedAt !== null).length;
     return {
-      habits: props.habits.filter((x) => x.deletedAt === null).length,
       categories: props.categories.filter((x) => x.deletedAt === null).length,
       tags: props.tags.filter((x) => x.deletedAt === null).length,
       entries: props.entries.filter((x) => x.deletedAt === null).length,
@@ -87,7 +88,7 @@ export function SettingsPage(props: SettingsPageProps) {
           summary.mode === 'replace'
             ? 'Local database replaced from backup'
             : 'Backup merged into local database',
-        detail: `${summary.habitsImported} habits · ${summary.entriesImported} entries imported.`,
+        detail: `${summary.configImported ? 'Baseline updated · ' : ''}${summary.entriesImported} entries imported.`,
       });
     } catch (err) {
       setImportError(err instanceof Error ? err.message : 'Failed to parse backup file.');
@@ -110,6 +111,41 @@ export function SettingsPage(props: SettingsPageProps) {
         <p class="mt-1 text-sm text-ink-muted">
           Appearance, portable JSON backups, and local storage status.
         </p>
+      </div>
+
+      {/* Recovery Baseline & Reminder */}
+      <div class="cadence-card rounded-2xl p-5">
+        <div class="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <h2 class="text-base font-semibold text-ink">Recovery baseline &amp; reminder</h2>
+            <p class="mt-0.5 text-xs text-ink-muted">
+              Start date used for porn-free streak math and your optional personal reminder.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={props.onEditBaseline}
+            class="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface-raised px-3.5 py-2 text-xs font-semibold text-ink transition hover:border-border-strong"
+          >
+            <IconEdit size={14} />
+            Edit
+          </button>
+        </div>
+
+        <div class="mt-4 grid gap-3 sm:grid-cols-2">
+          <div class="rounded-xl border border-border bg-surface-subtle px-3.5 py-2.5">
+            <p class="text-[10px] tracking-wider text-ink-faint uppercase">Porn-free start date</p>
+            <p class="mt-0.5 font-mono text-sm font-semibold text-ink tabular-nums">
+              {props.trackerConfig ? formatDateShort(props.trackerConfig.startedAt) : '—'}
+            </p>
+          </div>
+          <div class="rounded-xl border border-border bg-surface-subtle px-3.5 py-2.5">
+            <p class="text-[10px] tracking-wider text-ink-faint uppercase">Personal reminder</p>
+            <p class="mt-0.5 truncate text-xs text-ink-muted">
+              {props.trackerConfig?.reminderNote || 'Not set'}
+            </p>
+          </div>
+        </div>
       </div>
 
       {/* Appearance */}
@@ -163,13 +199,7 @@ export function SettingsPage(props: SettingsPageProps) {
           </button>
         </div>
 
-        <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
-          <div class="rounded-xl border border-border bg-surface-subtle px-3 py-2.5">
-            <p class="text-[10px] tracking-wider text-ink-faint uppercase">Habits</p>
-            <p class="mt-0.5 font-mono text-base font-semibold text-ink tabular-nums">
-              {stats().habits}
-            </p>
-          </div>
+        <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
           <div class="rounded-xl border border-border bg-surface-subtle px-3 py-2.5">
             <p class="text-[10px] tracking-wider text-ink-faint uppercase">Categories</p>
             <p class="mt-0.5 font-mono text-base font-semibold text-ink tabular-nums">
@@ -275,8 +305,9 @@ export function SettingsPage(props: SettingsPageProps) {
           <Show when={lastImport()}>
             {(s) => (
               <p class="mt-3 rounded-xl border border-accent/30 bg-accent-soft/60 px-3.5 py-2 text-xs text-ink">
-                Imported {s().habitsImported} habits, {s().categoriesImported} categories,{' '}
-                {s().tagsImported} tags, and {s().entriesImported} logs
+                Imported {s().configImported ? 'recovery baseline, ' : ''}
+                {s().categoriesImported} categories, {s().tagsImported} tags, and{' '}
+                {s().entriesImported} logs
                 {s().skippedOlder > 0 ? ` (${s().skippedOlder} older local-beaten rows skipped)` : ''}.
               </p>
             )}

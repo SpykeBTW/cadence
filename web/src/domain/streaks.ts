@@ -1,11 +1,10 @@
-import { DAY_MS, HOUR_MS, MINUTE_MS, type Habit, type LogEntry } from './types';
+import { DAY_MS, HOUR_MS, MINUTE_MS, type LogEntry } from './types';
 
 export interface StreakStats {
   currentMs: number;
   longestMs: number;
   lastRelapseAt: number | null;
   relapseCount: number;
-  isFrozen: boolean;
   effectiveEndAt: number;
 }
 
@@ -17,27 +16,24 @@ export interface DurationParts {
 }
 
 /**
- * Pure event-sourced streak derivation (Spec §2.1):
+ * Pure event-sourced porn-free streak derivation (Spec §2.1):
  * - Exact elapsed duration in UTC ms.
- * - Archived habits freeze at `habit.archivedAt`.
- * - Relapses with `occurredAt < habit.startedAt` are ignored.
- * - Soft-deleted entries are ignored.
+ * - Relapses with `occurredAt < startedAt` or `occurredAt > nowMs` are ignored.
+ * - Soft-deleted entries and urges are ignored.
  */
-export function computeHabitStreaks(
-  habit: Pick<Habit, 'startedAt' | 'archivedAt'>,
+export function computeStreaks(
+  startedAt: number,
   entries: ReadonlyArray<Pick<LogEntry, 'entryType' | 'occurredAt' | 'deletedAt'>>,
   nowMs: number = Date.now(),
 ): StreakStats {
-  const isFrozen = habit.archivedAt !== null;
-  const effectiveEndAt = habit.archivedAt !== null ? habit.archivedAt : nowMs;
+  const effectiveEndAt = nowMs;
 
-  if (effectiveEndAt <= habit.startedAt) {
+  if (effectiveEndAt <= startedAt) {
     return {
       currentMs: 0,
       longestMs: 0,
       lastRelapseAt: null,
       relapseCount: 0,
-      isFrozen,
       effectiveEndAt,
     };
   }
@@ -47,26 +43,25 @@ export function computeHabitStreaks(
       (e) =>
         e.deletedAt === null &&
         e.entryType === 'relapse' &&
-        e.occurredAt >= habit.startedAt &&
+        e.occurredAt >= startedAt &&
         e.occurredAt <= effectiveEndAt,
     )
     .map((e) => e.occurredAt)
     .sort((a, b) => a - b);
 
   if (relapses.length === 0) {
-    const duration = effectiveEndAt - habit.startedAt;
+    const duration = effectiveEndAt - startedAt;
     return {
       currentMs: duration,
       longestMs: duration,
       lastRelapseAt: null,
       relapseCount: 0,
-      isFrozen,
       effectiveEndAt,
     };
   }
 
   let longestMs = 0;
-  let prev = habit.startedAt;
+  let prev = startedAt;
   for (const r of relapses) {
     const seg = r - prev;
     if (seg > longestMs) longestMs = seg;
@@ -81,7 +76,6 @@ export function computeHabitStreaks(
     longestMs,
     lastRelapseAt: relapses[relapses.length - 1],
     relapseCount: relapses.length,
-    isFrozen,
     effectiveEndAt,
   };
 }

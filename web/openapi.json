@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Cadence Sync & Self-Hosted API",
-    "description": "Single-user offline-first habit & urge tracker backend API.",
+    "description": "Single-user offline-first porn addiction recovery & urge tracker backend API.",
     "license": {
       "name": ""
     },
@@ -279,7 +279,7 @@
           {
             "name": "limit",
             "in": "query",
-            "description": "Maximum number of records across all 4 tables in a unified `server_seq` window.",
+            "description": "Maximum number of records across all synced tables in a unified `server_seq` window.",
             "required": false,
             "schema": {
               "type": "integer",
@@ -438,72 +438,6 @@
           }
         }
       },
-      "HabitDto": {
-        "type": "object",
-        "required": [
-          "id",
-          "name",
-          "color",
-          "started_at",
-          "created_at",
-          "client_updated_at"
-        ],
-        "properties": {
-          "archived_at": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "description": "UTC epoch milliseconds when archived; freezes current streak."
-          },
-          "client_updated_at": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "color": {
-            "type": "string",
-            "description": "Hex color or semantic token."
-          },
-          "created_at": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "deleted_at": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "description": "Soft-delete tombstone (UTC epoch ms)."
-          },
-          "description": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "id": {
-            "type": "string",
-            "description": "Client-generated UUIDv7."
-          },
-          "name": {
-            "type": "string"
-          },
-          "server_seq": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64"
-          },
-          "started_at": {
-            "type": "integer",
-            "format": "int64",
-            "description": "UTC epoch milliseconds (streak baseline)."
-          }
-        }
-      },
       "HealthResponse": {
         "type": "object",
         "required": [
@@ -529,7 +463,6 @@
         "type": "object",
         "required": [
           "id",
-          "habit_id",
           "entry_type",
           "occurred_at",
           "occurred_tz",
@@ -554,9 +487,6 @@
           },
           "entry_type": {
             "$ref": "#/components/schemas/EntryType"
-          },
-          "habit_id": {
-            "type": "string"
           },
           "id": {
             "type": "string",
@@ -677,11 +607,11 @@
               "entity_type": {
                 "type": "string",
                 "enum": [
-                  "habit"
+                  "tracker_config"
                 ]
               },
               "server_record": {
-                "$ref": "#/components/schemas/HabitDto"
+                "$ref": "#/components/schemas/TrackerConfigDto"
               }
             }
           },
@@ -744,12 +674,6 @@
       "SyncEntityBatch": {
         "type": "object",
         "properties": {
-          "habits": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/HabitDto"
-            }
-          },
           "log_entries": {
             "type": "array",
             "items": {
@@ -767,13 +691,22 @@
             "items": {
               "$ref": "#/components/schemas/TagDto"
             }
+          },
+          "tracker_config": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TrackerConfigDto"
+              }
+            ]
           }
         }
       },
       "SyncPullResponse": {
         "type": "object",
         "required": [
-          "habits",
           "tag_categories",
           "tags",
           "log_entries",
@@ -781,12 +714,6 @@
           "has_more"
         ],
         "properties": {
-          "habits": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/HabitDto"
-            }
-          },
           "has_more": {
             "type": "boolean"
           },
@@ -811,6 +738,16 @@
             "items": {
               "$ref": "#/components/schemas/TagDto"
             }
+          },
+          "tracker_config": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TrackerConfigDto"
+              }
+            ]
           }
         }
       },
@@ -931,6 +868,38 @@
               "null"
             ],
             "format": "int64"
+          }
+        }
+      },
+      "TrackerConfigDto": {
+        "type": "object",
+        "required": [
+          "started_at",
+          "client_updated_at"
+        ],
+        "properties": {
+          "client_updated_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reminder_note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional personal reminder (\"why I'm staying porn-free\")."
+          },
+          "server_seq": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "started_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "UTC epoch milliseconds (porn-free streak baseline)."
           }
         }
       }

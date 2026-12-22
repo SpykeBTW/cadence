@@ -8,8 +8,8 @@ import {
   createSignal,
   onCleanup,
 } from 'solid-js';
+import { BaselineModal } from './components/BaselineModal';
 import { EntryEditorModal } from './components/EntryEditorModal';
-import { HabitModal } from './components/HabitModal';
 import {
   CadenceLogo,
   IconActivity,
@@ -24,36 +24,40 @@ import { RelapseConfirmModal } from './components/RelapseConfirmModal';
 import { ToastProvider, useToast } from './components/ToastContext';
 import { useLiveQuery } from './db/liveQuery';
 import {
+  DEFAULT_TRACKER_CONFIG_ID,
   createLogEntry,
+  ensureTrackerConfig,
   getThemePreference,
   setThemePreference,
   softDeleteLogEntry,
 } from './db/repository';
 import { db, requestPersistentStorage } from './db/schema';
-import type { Habit, LogEntry, ThemePreference } from './domain/types';
+import type { LogEntry, ThemePreference } from './domain/types';
 import { AnalyticsPage } from './pages/AnalyticsPage';
 import { InboxPage } from './pages/InboxPage';
 import { SettingsPage } from './pages/SettingsPage';
-import { StreaksPage } from './pages/StreaksPage';
+import { StreakPage } from './pages/StreakPage';
 import { TagsPage } from './pages/TagsPage';
 import { TimelinePage } from './pages/TimelinePage';
 
-type NavTab = 'streaks' | 'inbox' | 'timeline' | 'analytics' | 'tags' | 'settings';
+type NavTab = 'streak' | 'inbox' | 'timeline' | 'analytics' | 'tags' | 'settings';
 
 function CadenceShell() {
   const toast = useToast();
 
   // Live Dexie tables
-  const habits = useLiveQuery(() => db.habits.toArray(), []);
+  const trackerConfig = useLiveQuery(
+    () => db.trackerConfig.get(DEFAULT_TRACKER_CONFIG_ID).then((r) => r ?? null),
+    null,
+  );
   const categories = useLiveQuery(() => db.tagCategories.toArray(), []);
   const tags = useLiveQuery(() => db.tags.toArray(), []);
   const entries = useLiveQuery(() => db.logEntries.toArray(), []);
   const outbox = useLiveQuery(() => db.outbox.toArray(), []);
 
   // Navigation & live clock
-  const [activeTab, setActiveTab] = createSignal<NavTab>('streaks');
+  const [activeTab, setActiveTab] = createSignal<NavTab>('streak');
   const [nowMs, setNowMs] = createSignal(Date.now());
-  const [selectedAnalyticsHabitId, setSelectedAnalyticsHabitId] = createSignal<string | null>(null);
 
   // Theme & persistence
   const [theme, setTheme] = createSignal<ThemePreference>('dark');
@@ -65,23 +69,20 @@ function CadenceShell() {
   const [storagePersisted, setStoragePersisted] = createSignal(false);
 
   // Modals
-  const [habitModalOpen, setHabitModalOpen] = createSignal(false);
-  const [editingHabit, setEditingHabit] = createSignal<Habit | null>(null);
+  const [baselineModalOpen, setBaselineModalOpen] = createSignal(false);
   const [entryModalOpen, setEntryModalOpen] = createSignal(false);
   const [editingEntry, setEditingEntry] = createSignal<LogEntry | null>(null);
-  const [relapsePrompt, setRelapsePrompt] = createSignal<{
-    habit: Habit;
-    currentStreakMs: number;
-  } | null>(null);
+  const [relapsePromptStreakMs, setRelapsePromptStreakMs] = createSignal<number | null>(null);
 
   // Live 1s streak clock
   const clockInterval = window.setInterval(() => setNowMs(Date.now()), 1000);
   onCleanup(() => window.clearInterval(clockInterval));
 
-  // Initial storage persistence & saved theme load
+  // Initial config seed, storage persistence & saved theme load
   createEffect(
     () => undefined,
     () => {
+      void ensureTrackerConfig();
       void getThemePreference().then((saved) => setTheme(saved));
       void requestPersistentStorage().then((granted) => setStoragePersisted(granted));
 
@@ -111,30 +112,19 @@ function CadenceShell() {
     await setThemePreference(next);
   };
 
-  // Incomplete logs badge count (excludes entries of soft-deleted habits)
-  const incompleteCount = createMemo(() => {
-    const activeHabitIds = new Set(
-      habits()
-        .filter((h) => h.deletedAt === null)
-        .map((h) => h.id),
-    );
-    return entries().filter(
-      (e) => e.deletedAt === null && e.isComplete === 0 && activeHabitIds.has(e.habitId),
-    ).length;
-  });
-
-  const hasVisibleHabits = createMemo(() =>
-    habits().some((h) => h.deletedAt === null),
+  const incompleteCount = createMemo(
+    () => entries().filter((e) => e.deletedAt === null && e.isComplete === 0).length,
   );
 
-  const handleQuickUrge = async (habit: Habit) => {
+  const baselineStartedAt = () => trackerConfig()?.startedAt ?? nowMs();
+
+  const handleQuickUrge = async () => {
     const entry = await createLogEntry({
-      habitId: habit.id,
       entryType: 'urge',
       isComplete: 0,
     });
     toast.push({
-      message: `Logged urge for ${habit.name}`,
+      message: 'Logged urge',
       detail: 'Saved to your Inbox for optional context later.',
       durationMs: 7000,
       actions: [
@@ -156,16 +146,15 @@ function CadenceShell() {
     });
   };
 
-  const handleConfirmRelapse = async (habit: Habit, occurredAt: number) => {
+  const handleConfirmRelapse = async (occurredAt: number) => {
     const entry = await createLogEntry({
-      habitId: habit.id,
       entryType: 'relapse',
       occurredAt,
       isComplete: 0,
     });
-    setRelapsePrompt(null);
+    setRelapsePromptStreakMs(null);
     toast.push({
-      message: `Logged relapse for ${habit.name}`,
+      message: 'Logged relapse',
       detail: 'Streak recalculated from events. Add details whenever ready.',
       durationMs: 7000,
       actions: [
@@ -187,16 +176,6 @@ function CadenceShell() {
     });
   };
 
-  const openNewHabit = () => {
-    setEditingHabit(null);
-    setHabitModalOpen(true);
-  };
-
-  const openEditHabit = (habit: Habit) => {
-    setEditingHabit(habit);
-    setHabitModalOpen(true);
-  };
-
   const openNewEntry = () => {
     setEditingEntry(null);
     setEntryModalOpen(true);
@@ -208,7 +187,7 @@ function CadenceShell() {
   };
 
   const navItems: { id: NavTab; label: string; icon: typeof IconActivity }[] = [
-    { id: 'streaks', label: 'Streaks', icon: IconActivity },
+    { id: 'streak', label: 'Streak', icon: IconActivity },
     { id: 'inbox', label: 'Inbox', icon: IconInbox },
     { id: 'timeline', label: 'Timeline', icon: IconClock },
     { id: 'analytics', label: 'Analytics', icon: IconBarChart },
@@ -224,7 +203,7 @@ function CadenceShell() {
           <CadenceLogo size={30} />
           <div class="min-w-0">
             <p class="text-sm font-semibold tracking-tight text-ink">Cadence</p>
-            <p class="text-[11px] text-ink-faint">Local-first journal</p>
+            <p class="text-[11px] text-ink-faint">Porn recovery journal</p>
           </div>
         </div>
 
@@ -232,9 +211,8 @@ function CadenceShell() {
           <button
             type="button"
             id="sidebar-log-btn"
-            disabled={!hasVisibleHabits()}
             onClick={openNewEntry}
-            class="flex w-full items-center justify-center gap-2 rounded-xl border border-border bg-surface-raised px-3.5 py-2 text-xs font-semibold text-ink transition hover:border-border-strong disabled:opacity-40"
+            class="flex w-full items-center justify-center gap-2 rounded-xl border border-border bg-surface-raised px-3.5 py-2 text-xs font-semibold text-ink transition hover:border-border-strong"
           >
             <IconPlus size={15} />
             Log entry
@@ -288,9 +266,8 @@ function CadenceShell() {
         </div>
         <button
           type="button"
-          disabled={!hasVisibleHabits()}
           onClick={openNewEntry}
-          class="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface-raised px-3 py-1.5 text-xs font-semibold text-ink disabled:opacity-40"
+          class="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface-raised px-3 py-1.5 text-xs font-semibold text-ink"
         >
           <IconPlus size={14} />
           Log
@@ -300,27 +277,22 @@ function CadenceShell() {
       {/* Main Content Area */}
       <main class="mx-auto max-w-5xl px-4 pt-6 pb-24 sm:px-6 lg:ml-60 lg:px-10 lg:py-9">
         <Switch>
-          <Match when={activeTab() === 'streaks'}>
-            <StreaksPage
-              habits={habits()}
+          <Match when={activeTab() === 'streak'}>
+            <StreakPage
+              config={trackerConfig()}
               entries={entries()}
+              incompleteCount={incompleteCount()}
               nowMs={nowMs()}
-              onAddHabit={openNewHabit}
-              onEditHabit={openEditHabit}
+              onEditBaseline={() => setBaselineModalOpen(true)}
               onQuickUrge={handleQuickUrge}
-              onQuickRelapse={(habit, currentStreakMs) =>
-                setRelapsePrompt({ habit, currentStreakMs })
-              }
-              onOpenAnalytics={(habitId) => {
-                setSelectedAnalyticsHabitId(habitId);
-                setActiveTab('analytics');
-              }}
+              onQuickRelapse={(currentStreakMs) => setRelapsePromptStreakMs(currentStreakMs)}
+              onOpenAnalytics={() => setActiveTab('analytics')}
+              onOpenInbox={() => setActiveTab('inbox')}
             />
           </Match>
 
           <Match when={activeTab() === 'inbox'}>
             <InboxPage
-              habits={habits()}
               entries={entries()}
               nowMs={nowMs()}
               onEditEntry={openEditEntry}
@@ -329,7 +301,6 @@ function CadenceShell() {
 
           <Match when={activeTab() === 'timeline'}>
             <TimelinePage
-              habits={habits()}
               categories={categories()}
               tags={tags()}
               entries={entries()}
@@ -340,13 +311,11 @@ function CadenceShell() {
 
           <Match when={activeTab() === 'analytics'}>
             <AnalyticsPage
-              habits={habits()}
+              startedAt={baselineStartedAt()}
               categories={categories()}
               tags={tags()}
               entries={entries()}
               nowMs={nowMs()}
-              selectedHabitId={selectedAnalyticsHabitId()}
-              onSelectHabit={(id) => setSelectedAnalyticsHabitId(id)}
               isDark={isDark()}
             />
           </Match>
@@ -359,7 +328,8 @@ function CadenceShell() {
             <SettingsPage
               theme={theme()}
               onChangeTheme={handleChangeTheme}
-              habits={habits()}
+              trackerConfig={trackerConfig()}
+              onEditBaseline={() => setBaselineModalOpen(true)}
               categories={categories()}
               tags={tags()}
               entries={entries()}
@@ -401,23 +371,23 @@ function CadenceShell() {
       </nav>
 
       {/* Modals */}
-      <HabitModal
-        open={habitModalOpen()}
-        editingHabit={editingHabit()}
-        onClose={() => setHabitModalOpen(false)}
+      <BaselineModal
+        open={baselineModalOpen()}
+        config={trackerConfig()}
+        onClose={() => setBaselineModalOpen(false)}
       />
 
       <RelapseConfirmModal
-        habit={relapsePrompt()?.habit ?? null}
-        currentStreakMs={relapsePrompt()?.currentStreakMs ?? 0}
-        onCancel={() => setRelapsePrompt(null)}
+        open={relapsePromptStreakMs() !== null}
+        currentStreakMs={relapsePromptStreakMs() ?? 0}
+        onCancel={() => setRelapsePromptStreakMs(null)}
         onConfirm={handleConfirmRelapse}
       />
 
       <EntryEditorModal
         open={entryModalOpen()}
         editingEntry={editingEntry()}
-        habits={habits()}
+        startedAt={baselineStartedAt()}
         categories={categories()}
         tags={tags()}
         onClose={() => setEntryModalOpen(false)}

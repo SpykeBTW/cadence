@@ -149,32 +149,16 @@ export interface components {
             /** Format: int32 */
             schema_version: number;
         };
-        HabitDto: {
-            /**
-             * Format: int64
-             * @description UTC epoch milliseconds when archived; freezes current streak.
-             */
-            archived_at?: number | null;
+        TrackerConfigDto: {
             /** Format: int64 */
             client_updated_at: number;
-            /** @description Hex color or semantic token. */
-            color: string;
-            /** Format: int64 */
-            created_at: number;
-            /**
-             * Format: int64
-             * @description Soft-delete tombstone (UTC epoch ms).
-             */
-            deleted_at?: number | null;
-            description?: string | null;
-            /** @description Client-generated UUIDv7. */
-            id: string;
-            name: string;
+            /** @description Optional personal reminder ("why I'm staying porn-free"). */
+            reminder_note?: string | null;
             /** Format: int64 */
             server_seq?: number | null;
             /**
              * Format: int64
-             * @description UTC epoch milliseconds (streak baseline).
+             * @description UTC epoch milliseconds (porn-free streak baseline).
              */
             started_at: number;
         };
@@ -192,7 +176,6 @@ export interface components {
             /** Format: int64 */
             deleted_at?: number | null;
             entry_type: components["schemas"]["EntryType"];
-            habit_id: string;
             /** @description Client-generated UUIDv7. */
             id: string;
             /**
@@ -235,8 +218,8 @@ export interface components {
         };
         SyncConflict: {
             /** @enum {string} */
-            entity_type: "habit";
-            server_record: components["schemas"]["HabitDto"];
+            entity_type: "tracker_config";
+            server_record: components["schemas"]["TrackerConfigDto"];
         } | {
             /** @enum {string} */
             entity_type: "tag_category";
@@ -251,19 +234,19 @@ export interface components {
             server_record: components["schemas"]["LogEntryDto"];
         };
         SyncEntityBatch: {
-            habits?: components["schemas"]["HabitDto"][];
             log_entries?: components["schemas"]["LogEntryDto"][];
             tag_categories?: components["schemas"]["TagCategoryDto"][];
             tags?: components["schemas"]["TagDto"][];
+            tracker_config?: components["schemas"]["TrackerConfigDto"] | null;
         };
         SyncPullResponse: {
-            habits: components["schemas"]["HabitDto"][];
             has_more: boolean;
             log_entries: components["schemas"]["LogEntryDto"][];
             /** Format: int64 */
             next_cursor: number;
             tag_categories: components["schemas"]["TagCategoryDto"][];
             tags: components["schemas"]["TagDto"][];
+            tracker_config?: components["schemas"]["TrackerConfigDto"] | null;
         };
         SyncPushResponse: {
             accepted: string[];
@@ -546,7 +529,7 @@ export interface operations {
             query?: {
                 /** @description Exclusive lower bound of `server_seq` already applied by the client. */
                 since?: number;
-                /** @description Maximum number of records across all 4 tables in a unified `server_seq` window. */
+                /** @description Maximum number of records across all synced tables in a unified `server_seq` window. */
                 limit?: number;
             };
             header?: never;

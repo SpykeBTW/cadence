@@ -2,6 +2,7 @@ import { For, Show, createMemo, createSignal } from 'solid-js';
 import {
   createTag,
   createTagCategory,
+  loadStarterTagPresets,
   renameTag,
   renameTagCategory,
   reorderTagCategories,
@@ -34,6 +35,7 @@ export function TagsPage(props: TagsPageProps) {
   const [editingCategoryName, setEditingCategoryName] = createSignal('');
   const [editingTagId, setEditingTagId] = createSignal<string | null>(null);
   const [editingTagLabel, setEditingTagLabel] = createSignal('');
+  const [loadingPresets, setLoadingPresets] = createSignal(false);
 
   const activeCategories = createMemo(() =>
     props.categories
@@ -130,21 +132,52 @@ export function TagsPage(props: TagsPageProps) {
     });
   };
 
+  const handleLoadPresets = async () => {
+    if (loadingPresets()) return;
+    setLoadingPresets(true);
+    try {
+      const res = await loadStarterTagPresets();
+      if (res.categoriesAdded === 0 && res.tagsAdded === 0) {
+        toast.push({ message: 'All starter recovery tags are already present' });
+      } else {
+        toast.push({
+          message: 'Loaded starter recovery tags',
+          detail: `Added ${res.categoriesAdded} ${res.categoriesAdded === 1 ? 'category' : 'categories'} and ${res.tagsAdded} ${res.tagsAdded === 1 ? 'tag' : 'tags'}.`,
+        });
+      }
+    } finally {
+      setLoadingPresets(false);
+    }
+  };
+
   return (
     <section class="space-y-6">
-      <div>
-        <h1 class="text-2xl font-semibold tracking-tight text-ink">Tags &amp; Categories</h1>
-        <p class="mt-1 text-sm text-ink-muted">
-          Organize multi-select trigger dimensions (e.g., Place, Mood, Context). Local-only mode
-          starts clean so you define your own vocabulary.
-        </p>
+      <div class="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 class="text-2xl font-semibold tracking-tight text-ink">Tags &amp; Categories</h1>
+          <p class="mt-1 text-sm text-ink-muted">
+            Organize multi-select trigger dimensions (e.g., Mood, Trigger, Location, Device).
+            Local-only mode starts clean so you define your own vocabulary or load starter tags.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          id="load-presets-header-btn"
+          disabled={loadingPresets()}
+          onClick={handleLoadPresets}
+          class="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-border bg-surface px-3.5 py-2 text-xs font-semibold text-ink transition hover:border-border-strong disabled:opacity-50"
+        >
+          <IconPlus size={14} />
+          {loadingPresets() ? 'Loading...' : 'Load starter recovery tags'}
+        </button>
       </div>
 
       <form onSubmit={handleCreateCategory} class="cadence-card flex gap-2.5 rounded-2xl p-4">
         <input
           id="new-category-input"
           type="text"
-          placeholder="New category name (e.g., Place, Mood, Context)..."
+          placeholder="New category name (e.g., Mood, Trigger, Location, Device)..."
           value={newCategoryName()}
           onInput={(e) => setNewCategoryName(e.currentTarget.value)}
           class="flex-1 rounded-xl border border-border bg-surface-subtle px-3.5 py-2 text-sm text-ink placeholder:text-ink-faint focus:border-accent focus:outline-none"
@@ -168,9 +201,19 @@ export function TagsPage(props: TagsPageProps) {
             </div>
             <h2 class="mt-4 text-base font-semibold text-ink">No tag categories yet</h2>
             <p class="mt-1.5 max-w-md text-sm text-ink-muted">
-              Create structured categories above (such as Place, Mood, or Context) and add tags
-              under each to power your trigger conversion analytics.
+              Create structured categories above (such as Mood, Trigger, Location, or Device) or
+              load curated porn-recovery starter tags in one click.
             </p>
+            <button
+              type="button"
+              id="load-presets-empty-btn"
+              disabled={loadingPresets()}
+              onClick={handleLoadPresets}
+              class="mt-6 inline-flex items-center gap-2 rounded-xl bg-accent px-5 py-2.5 text-sm font-semibold text-on-accent transition hover:brightness-105 disabled:opacity-50"
+            >
+              <IconPlus size={16} />
+              {loadingPresets() ? 'Loading...' : 'Load starter recovery tags'}
+            </button>
           </div>
         }
       >

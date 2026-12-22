@@ -26,7 +26,7 @@ pub async fn init_pool(database_url: &str) -> Result<SqlitePool, sqlx::Error> {
     Ok(pool)
 }
 
-/// Server-only default seeding of `Place`, `Mood`, and `Context` when `tag_categories` is empty.
+/// Server-only default seeding of `Mood`, `Trigger`, `Location`, and `Device` when `tag_categories` is empty.
 async fn seed_default_tag_categories(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
 
@@ -49,7 +49,12 @@ async fn seed_default_tag_categories(pool: &SqlitePool) -> Result<(), sqlx::Erro
         .await?
         .get("value");
 
-    for (sort_order, name) in [(0_i64, "Place"), (1_i64, "Mood"), (2_i64, "Context")] {
+    for (sort_order, name) in [
+        (0_i64, "Mood"),
+        (1_i64, "Trigger"),
+        (2_i64, "Location"),
+        (3_i64, "Device"),
+    ] {
         current_seq += 1;
         let id = Uuid::now_v7().to_string();
 
