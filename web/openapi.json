@@ -368,7 +368,9 @@
         "type": "string",
         "enum": [
           "urge",
-          "relapse"
+          "solo",
+          "sex",
+          "check_in"
         ]
       },
       "ErrorResponse": {
@@ -455,33 +457,63 @@
             ],
             "format": "int64"
           },
-          "entry_type": {
-            "$ref": "#/components/schemas/EntryType"
-          },
-          "id": {
-            "type": "string",
-            "description": "Client-generated UUIDv7."
-          },
-          "intensity": {
+          "duration_minutes": {
             "type": [
               "integer",
               "null"
             ],
             "format": "int32",
-            "description": "Optional 1..=5 intensity rating."
+            "description": "Optional session duration in minutes (>= 1)."
+          },
+          "energy": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Optional 1..=5 energy rating."
+          },
+          "entry_type": {
+            "$ref": "#/components/schemas/EntryType"
+          },
+          "horniness": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Optional 1..=5 horniness / enjoyment rating (labeled Enjoyment on `sex`)."
+          },
+          "id": {
+            "type": "string",
+            "description": "Client-generated UUIDv7."
           },
           "is_complete": {
             "type": "boolean",
             "description": "Whether follow-up completion has been performed."
           },
+          "masturbated": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether masturbation occurred (on `solo` entries)."
+          },
           "occurred_at": {
             "type": "integer",
             "format": "int64",
-            "description": "UTC epoch milliseconds when the urge or relapse occurred."
+            "description": "UTC epoch milliseconds when the event occurred."
           },
           "occurred_tz": {
             "type": "string",
             "description": "Local IANA timezone identifier, e.g. \"Europe/Rome\"."
+          },
+          "orgasmed": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether orgasm occurred (on `solo` or `sex` entries)."
           },
           "server_seq": {
             "type": [
@@ -503,6 +535,24 @@
               "null"
             ],
             "description": "Optional qualitative reflection text/markdown."
+          },
+          "urge_target": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UrgeTarget",
+                "description": "Optional urge target (applicable to `urge` entries)."
+              }
+            ]
+          },
+          "watched_porn": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether porn was watched (on `solo` entries; `true` resets the porn-free streak)."
           }
         }
       },
@@ -872,6 +922,14 @@
             "description": "UTC epoch milliseconds (porn-free streak baseline)."
           }
         }
+      },
+      "UrgeTarget": {
+        "type": "string",
+        "enum": [
+          "porn",
+          "masturbation",
+          "both"
+        ]
       }
     }
   }

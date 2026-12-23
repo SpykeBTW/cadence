@@ -1,7 +1,14 @@
 import { For, Show, createMemo, createSignal } from 'solid-js';
 import { softDeleteLogEntry } from '../db/repository';
 import { formatEntryTimestamp } from '../domain/time';
-import type { EntryType, LogEntry, Tag, TagCategory } from '../domain/types';
+import {
+  URGE_TARGET_LABELS,
+  getEntryDisplayLabel,
+  isPornRelapse,
+  type LogEntry,
+  type Tag,
+  type TagCategory,
+} from '../domain/types';
 import { IconClock, IconEdit, IconPlus, IconTrash } from '../components/Icons';
 import { useToast } from '../components/ToastContext';
 
@@ -13,9 +20,34 @@ export interface TimelinePageProps {
   onNewEntry: () => void;
 }
 
+type TimelineFilter = 'all' | 'urge' | 'porn' | 'masturbation' | 'sex' | 'check_in';
+
+const TIMELINE_FILTERS: ReadonlyArray<{ id: TimelineFilter; label: string }> = [
+  { id: 'all', label: 'All' },
+  { id: 'urge', label: 'Urges' },
+  { id: 'porn', label: 'Porn' },
+  { id: 'masturbation', label: 'Masturbation' },
+  { id: 'sex', label: 'Sex' },
+  { id: 'check_in', label: 'Check-ins' },
+];
+
+function entryBadgeClass(entry: LogEntry): string {
+  if (isPornRelapse(entry)) return 'bg-relapse-soft text-relapse';
+  switch (entry.entryType) {
+    case 'urge':
+      return 'bg-urge-soft text-urge';
+    case 'solo':
+      return 'bg-solo-soft text-solo';
+    case 'sex':
+      return 'bg-sex-soft text-sex';
+    case 'check_in':
+      return 'bg-checkin-soft text-checkin';
+  }
+}
+
 export function TimelinePage(props: TimelinePageProps) {
   const toast = useToast();
-  const [typeFilter, setTypeFilter] = createSignal<'all' | EntryType>('all');
+  const [typeFilter, setTypeFilter] = createSignal<TimelineFilter>('all');
   const [query, setQuery] = createSignal('');
 
   const tagMap = createMemo(() => new Map(props.tags.map((t) => [t.id, t])));
@@ -29,7 +61,16 @@ export function TimelinePage(props: TimelinePageProps) {
     return props.entries
       .filter((e) => {
         if (e.deletedAt !== null) return false;
-        if (tFilter !== 'all' && e.entryType !== tFilter) return false;
+        if (tFilter === 'porn' && !isPornRelapse(e)) return false;
+        if (tFilter === 'masturbation' && !(e.entryType === 'solo' && e.masturbated === true)) {
+          return false;
+        }
+        if (
+          (tFilter === 'urge' || tFilter === 'sex' || tFilter === 'check_in') &&
+          e.entryType !== tFilter
+        ) {
+          return false;
+        }
         if (q) {
           const inThoughts = (e.thoughts ?? '').toLowerCase().includes(q);
           const inTags = e.tagIds.some((id) =>
@@ -53,7 +94,7 @@ export function TimelinePage(props: TimelinePageProps) {
         <div>
           <h1 class="text-2xl font-semibold tracking-tight text-ink">Timeline</h1>
           <p class="mt-1 text-sm text-ink-muted">
-            Chronological log of all urges, relapses, tags, and reflections.
+            Chronological log of urges, solo/porn events, sex, check-ins, tags, and reflections.
           </p>
         </div>
 
@@ -67,20 +108,20 @@ export function TimelinePage(props: TimelinePageProps) {
         </button>
       </div>
 
-      <div class="cadence-card grid gap-3 rounded-2xl p-3.5 sm:grid-cols-2">
-        <div class="grid grid-cols-3 gap-1 rounded-xl border border-border bg-surface-subtle p-1">
-          <For each={['all', 'urge', 'relapse'] as const}>
-            {(t) => (
+      <div class="cadence-card grid gap-3 rounded-2xl p-3.5 sm:grid-cols-[1fr_auto]">
+        <div class="flex flex-wrap gap-1 rounded-xl border border-border bg-surface-subtle p-1">
+          <For each={TIMELINE_FILTERS}>
+            {(f) => (
               <button
                 type="button"
-                onClick={() => setTypeFilter(t)}
-                class={`rounded-lg py-1 text-xs font-medium capitalize transition ${
-                  typeFilter() === t
+                onClick={() => setTypeFilter(f.id)}
+                class={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                  typeFilter() === f.id
                     ? 'bg-surface-raised text-ink'
                     : 'text-ink-muted hover:text-ink'
                 }`}
               >
-                {t === 'all' ? 'All' : `${t}s`}
+                {f.label}
               </button>
             )}
           </For>
@@ -91,7 +132,7 @@ export function TimelinePage(props: TimelinePageProps) {
           placeholder="Search notes or tags..."
           value={query()}
           onInput={(e) => setQuery(e.currentTarget.value)}
-          class="rounded-xl border border-border bg-surface-subtle px-3 py-2 text-xs text-ink placeholder:text-ink-faint focus:border-accent focus:outline-none"
+          class="rounded-xl border border-border bg-surface-subtle px-3 py-2 text-xs text-ink placeholder:text-ink-faint focus:border-accent focus:outline-none sm:w-56"
         />
       </div>
 
@@ -104,8 +145,7 @@ export function TimelinePage(props: TimelinePageProps) {
             </div>
             <h2 class="mt-4 text-base font-semibold text-ink">No matching entries</h2>
             <p class="mt-1.5 max-w-sm text-sm text-ink-muted">
-              Log an urge or relapse from the Streak screen or adjust your filters to see past
-              entries here.
+              Log an entry from the Streak screen or adjust your filters to see past events here.
             </p>
           </div>
         }
@@ -131,17 +171,36 @@ export function TimelinePage(props: TimelinePageProps) {
                   <div class="flex items-start justify-between gap-3">
                     <div class="flex flex-wrap items-center gap-2">
                       <span
-                        class={`rounded-md px-2 py-0.5 text-[11px] font-semibold uppercase ${
-                          entry.entryType === 'urge'
-                            ? 'bg-urge-soft text-urge'
-                            : 'bg-relapse-soft text-relapse'
-                        }`}
+                        class={`rounded-md px-2 py-0.5 text-[11px] font-semibold uppercase ${entryBadgeClass(entry)}`}
                       >
-                        {entry.entryType}
+                        {getEntryDisplayLabel(entry)}
                       </span>
-                      <Show when={entry.intensity !== null}>
+                      <Show when={entry.entryType === 'urge' && entry.urgeTarget}>
+                        {(target) => (
+                          <span class="rounded-md border border-border bg-surface-subtle px-2 py-0.5 text-[11px] text-ink-muted">
+                            {URGE_TARGET_LABELS[target()]}
+                          </span>
+                        )}
+                      </Show>
+                      <Show when={entry.orgasmed === true}>
+                        <span class="rounded-md border border-border bg-surface-subtle px-2 py-0.5 text-[11px] text-ink-muted">
+                          Orgasm
+                        </span>
+                      </Show>
+                      <Show when={entry.durationMinutes !== null}>
                         <span class="rounded-md border border-border bg-surface-subtle px-2 py-0.5 font-mono text-[11px] text-ink-muted tabular-nums">
-                          Intensity {entry.intensity}/5
+                          {entry.durationMinutes}m
+                        </span>
+                      </Show>
+                      <Show when={entry.energy !== null}>
+                        <span class="rounded-md border border-border bg-surface-subtle px-2 py-0.5 font-mono text-[11px] text-ink-muted tabular-nums">
+                          Energy {entry.energy}/5
+                        </span>
+                      </Show>
+                      <Show when={entry.horniness !== null}>
+                        <span class="rounded-md border border-border bg-surface-subtle px-2 py-0.5 font-mono text-[11px] text-ink-muted tabular-nums">
+                          {entry.entryType === 'sex' ? 'Enjoyment' : 'Horniness'}{' '}
+                          {entry.horniness}/5
                         </span>
                       </Show>
                       <Show when={entry.isComplete === 0}>

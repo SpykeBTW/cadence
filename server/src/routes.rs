@@ -21,6 +21,7 @@ use crate::dto::{
     EntryType, ErrorResponse, ExportEnvelope, HealthResponse, LogEntryDto, LoginRequest,
     LoginResponse, SYNC_PROTOCOL_VERSION, SessionInfo, SyncConflict, SyncEntityBatch,
     SyncPullQuery, SyncPullResponse, SyncPushResponse, TagCategoryDto, TagDto, TrackerConfigDto,
+    UrgeTarget,
 };
 use crate::sync::{self, SyncError};
 
@@ -70,6 +71,7 @@ struct WebAssets;
     ),
     components(schemas(
         EntryType,
+        UrgeTarget,
         TrackerConfigDto,
         TagCategoryDto,
         TagDto,
@@ -755,7 +757,13 @@ mod tests {
                     entry_type: EntryType::Urge,
                     occurred_at: 1_700_000_020_000,
                     occurred_tz: "Europe/Rome".to_string(),
-                    intensity: Some(4),
+                    urge_target: Some(UrgeTarget::Porn),
+                    watched_porn: None,
+                    masturbated: None,
+                    orgasmed: None,
+                    duration_minutes: None,
+                    energy: Some(3),
+                    horniness: Some(4),
                     tag_ids: vec![tag_id.clone()],
                     thoughts: Some("Server newer note".to_string()),
                     is_complete: true,
@@ -766,10 +774,16 @@ mod tests {
                 },
                 LogEntryDto {
                     id: deleted_id.clone(),
-                    entry_type: EntryType::Relapse,
+                    entry_type: EntryType::Solo,
                     occurred_at: 1_700_000_025_000,
                     occurred_tz: "UTC".to_string(),
-                    intensity: None,
+                    urge_target: None,
+                    watched_porn: Some(true),
+                    masturbated: Some(true),
+                    orgasmed: Some(false),
+                    duration_minutes: Some(45),
+                    energy: None,
+                    horniness: Some(5),
                     tag_ids: vec![],
                     thoughts: None,
                     is_complete: false,
@@ -803,7 +817,13 @@ mod tests {
                 entry_type: EntryType::Urge,
                 occurred_at: 1_700_000_020_000,
                 occurred_tz: "Europe/Rome".to_string(),
-                intensity: Some(2),
+                urge_target: Some(UrgeTarget::Both),
+                watched_porn: None,
+                masturbated: None,
+                orgasmed: None,
+                duration_minutes: None,
+                energy: Some(2),
+                horniness: Some(2),
                 tag_ids: vec![],
                 thoughts: Some("Stale local note".to_string()),
                 is_complete: false,
@@ -882,7 +902,7 @@ mod tests {
         let export_resp = app.clone().oneshot(export_req).await.unwrap();
         assert_eq!(export_resp.status(), StatusCode::OK);
         let export: ExportEnvelope = read_json(export_resp).await;
-        assert_eq!(export.schema_version, 1);
+        assert_eq!(export.schema_version, 2);
         assert!(export.data.tracker_config.is_some());
         assert_eq!(export.data.tag_categories.len(), 5);
         assert_eq!(export.data.tags.len(), 1);
@@ -892,8 +912,201 @@ mod tests {
                 .data
                 .log_entries
                 .iter()
-                .any(|e| e.id == deleted_id && e.deleted_at.is_some())
+                .any(|e| e.id == deleted_id
+                    && e.entry_type == EntryType::Solo
+                    && e.watched_porn == Some(true)
+                    && e.masturbated == Some(true)
+                    && e.orgasmed == Some(false)
+                    && e.duration_minutes == Some(45)
+                    && e.deleted_at.is_some())
         );
+
+        // Round-trip sex & check_in entries and verify validation rejects bad ranges
+        let sex_id = "01900000-0000-7000-8000-000000000400".to_string();
+        let checkin_id = "01900000-0000-7000-8000-000000000401".to_string();
+        let extra_batch = SyncEntityBatch {
+            log_entries: vec![
+                LogEntryDto {
+                    id: sex_id.clone(),
+                    entry_type: EntryType::Sex,
+                    occurred_at: 1_700_000_030_000,
+                    occurred_tz: "UTC".to_string(),
+                    urge_target: None,
+                    watched_porn: None,
+                    masturbated: None,
+                    orgasmed: Some(true),
+                    duration_minutes: Some(30),
+                    energy: Some(4),
+                    horniness: Some(5),
+                    tag_ids: vec![],
+                    thoughts: None,
+                    is_complete: true,
+                    created_at: 1_700_000_030_000,
+                    client_updated_at: 1_700_000_030_000,
+                    deleted_at: None,
+                    server_seq: None,
+                },
+                LogEntryDto {
+                    id: checkin_id.clone(),
+                    entry_type: EntryType::CheckIn,
+                    occurred_at: 1_700_000_040_000,
+                    occurred_tz: "UTC".to_string(),
+                    urge_target: None,
+                    watched_porn: None,
+                    masturbated: None,
+                    orgasmed: None,
+                    duration_minutes: None,
+                    energy: Some(3),
+                    horniness: Some(2),
+                    tag_ids: vec![tag_id.clone()],
+                    thoughts: Some("Feeling steady".to_string()),
+                    is_complete: true,
+                    created_at: 1_700_000_040_000,
+                    client_updated_at: 1_700_000_040_000,
+                    deleted_at: None,
+                    server_seq: None,
+                },
+            ],
+            ..Default::default()
+        };
+        let extra_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/sync/push")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::AUTHORIZATION, format!("Bearer {}", session.token))
+                    .header("x-sync-protocol", SYNC_PROTOCOL_VERSION.to_string())
+                    .body(Body::from(serde_json::to_vec(&extra_batch).unwrap()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(extra_resp.status(), StatusCode::OK);
+
+        let pull_extra: SyncPullResponse = read_json(
+            app.clone()
+                .oneshot(
+                    Request::builder()
+                        .uri("/api/sync/pull?since=9&limit=10")
+                        .header(header::AUTHORIZATION, format!("Bearer {}", session.token))
+                        .header("x-sync-protocol", SYNC_PROTOCOL_VERSION.to_string())
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(pull_extra.log_entries.len(), 2);
+        let pulled_sex = pull_extra
+            .log_entries
+            .iter()
+            .find(|e| e.id == sex_id)
+            .unwrap();
+        assert_eq!(pulled_sex.entry_type, EntryType::Sex);
+        assert_eq!(pulled_sex.orgasmed, Some(true));
+        assert_eq!(pulled_sex.horniness, Some(5));
+        assert_eq!(pulled_sex.duration_minutes, Some(30));
+
+        let pulled_checkin = pull_extra
+            .log_entries
+            .iter()
+            .find(|e| e.id == checkin_id)
+            .unwrap();
+        assert_eq!(pulled_checkin.entry_type, EntryType::CheckIn);
+        assert_eq!(pulled_checkin.energy, Some(3));
+        assert_eq!(pulled_checkin.horniness, Some(2));
+        assert_eq!(pulled_checkin.tag_ids, vec![tag_id]);
+
+        // Validation rejects out-of-range energy, horniness, and duration_minutes
+        for bad_entry in [
+            LogEntryDto {
+                id: "bad-energy".to_string(),
+                energy: Some(6),
+                ..pulled_checkin.clone()
+            },
+            LogEntryDto {
+                id: "bad-horniness".to_string(),
+                horniness: Some(0),
+                ..pulled_checkin.clone()
+            },
+            LogEntryDto {
+                id: "bad-duration".to_string(),
+                duration_minutes: Some(0),
+                ..pulled_sex.clone()
+            },
+        ] {
+            let bad_batch = SyncEntityBatch {
+                log_entries: vec![bad_entry],
+                ..Default::default()
+            };
+            let bad_resp = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri("/api/sync/push")
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .header(header::AUTHORIZATION, format!("Bearer {}", session.token))
+                        .header("x-sync-protocol", SYNC_PROTOCOL_VERSION.to_string())
+                        .body(Body::from(serde_json::to_vec(&bad_batch).unwrap()))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(bad_resp.status(), StatusCode::BAD_REQUEST);
+        }
+    }
+
+    #[tokio::test]
+    async fn expand_log_entries_migration_preserves_legacy_rows() {
+        let base_dir =
+            std::env::temp_dir().join(format!("cadence-migrate-test-{}", Uuid::now_v7()));
+        tokio::fs::create_dir_all(&base_dir).await.unwrap();
+        let db_path = base_dir.join("legacy.db");
+        let db_url = format!("sqlite://{}?mode=rwc", db_path.display());
+
+        // Apply only the initial schema migration and seed legacy rows
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .connect(&db_url)
+            .await
+            .unwrap();
+        let initial_sql = include_str!("../migrations/20261212000001_initial_schema.sql");
+        sqlx::query(initial_sql).execute(&pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO log_entries (id, entry_type, occurred_at, occurred_tz, intensity, tag_ids, thoughts, is_complete, created_at, client_updated_at, deleted_at, server_seq)
+             VALUES ('legacy-urge', 'urge', 1000, 'UTC', 4, '[]', 'urge note', 1, 1000, 1000, NULL, 1),
+                    ('legacy-relapse', 'relapse', 2000, 'UTC', 5, '[]', 'relapse note', 0, 2000, 2000, NULL, 2)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        // Run the expand migration
+        let expand_sql = include_str!("../migrations/20261223000001_expand_log_entries.sql");
+        sqlx::query(expand_sql).execute(&pool).await.unwrap();
+
+        let rows: Vec<(String, String, Option<i64>, Option<i64>, Option<i64>, Option<i64>)> =
+            sqlx::query_as(
+                "SELECT id, entry_type, watched_porn, masturbated, orgasmed, horniness
+                 FROM log_entries ORDER BY occurred_at ASC",
+            )
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            rows,
+            vec![
+                ("legacy-urge".to_string(), "urge".to_string(), None, None, None, Some(4)),
+                ("legacy-relapse".to_string(), "solo".to_string(), Some(1), None, None, Some(5)),
+            ]
+        );
+
+        pool.close().await;
+        let _ = tokio::fs::remove_dir_all(&base_dir).await;
     }
 
     #[tokio::test]
@@ -966,5 +1179,18 @@ mod tests {
             .as_object()
             .expect("LogEntryDto properties");
         assert!(!log_props.contains_key("habit_id"));
+        assert!(!log_props.contains_key("intensity"));
+        for prop in [
+            "urge_target",
+            "watched_porn",
+            "masturbated",
+            "orgasmed",
+            "duration_minutes",
+            "energy",
+            "horniness",
+        ] {
+            assert!(log_props.contains_key(prop), "missing LogEntryDto property {prop}");
+        }
+        assert!(schemas.contains_key("UrgeTarget"));
     }
 }

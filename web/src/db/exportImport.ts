@@ -1,7 +1,7 @@
 import type { SyncEntityType } from '../domain/types';
 import {
   type ExportEnvelopeDto,
-  fromLogEntryDto,
+  fromExportLogEntryDto,
   fromTagCategoryDto,
   fromTagDto,
   fromTrackerConfigDto,
@@ -24,7 +24,7 @@ export interface ImportSummary {
   skippedOlder: number;
 }
 
-export const SUPPORTED_EXPORT_SCHEMA_VERSION = 1;
+export const SUPPORTED_EXPORT_SCHEMA_VERSION = 2;
 
 /**
  * Exports all synced rows INCLUDING soft-delete tombstones inside a versioned
@@ -57,9 +57,9 @@ export function validateExportEnvelope(raw: unknown): ExportEnvelopeDto {
     throw new Error('Backup file must be a JSON object.');
   }
   const obj = raw as Record<string, unknown>;
-  if (obj.schema_version !== SUPPORTED_EXPORT_SCHEMA_VERSION) {
+  if (obj.schema_version !== 1 && obj.schema_version !== SUPPORTED_EXPORT_SCHEMA_VERSION) {
     throw new Error(
-      `Unsupported backup schema_version: ${String(obj.schema_version)}. Expected ${SUPPORTED_EXPORT_SCHEMA_VERSION}.`,
+      `Unsupported backup schema_version: ${String(obj.schema_version)}. Expected 1 or ${SUPPORTED_EXPORT_SCHEMA_VERSION}.`,
     );
   }
   if (!obj.data || typeof obj.data !== 'object') {
@@ -99,7 +99,9 @@ export async function importDatabaseFromEnvelope(
     : null;
   const incomingCategories = (envelope.data.tag_categories ?? []).map(fromTagCategoryDto);
   const incomingTags = (envelope.data.tags ?? []).map(fromTagDto);
-  const incomingEntries = (envelope.data.log_entries ?? []).map(fromLogEntryDto);
+  const incomingEntries = (
+    (envelope.data.log_entries ?? []) as unknown as Record<string, unknown>[]
+  ).map(fromExportLogEntryDto);
 
   const summary: ImportSummary = {
     mode,

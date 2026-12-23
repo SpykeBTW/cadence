@@ -8,6 +8,7 @@ import {
   type TagCategory,
   type ThemePreference,
   type TrackerConfig,
+  type UrgeTarget,
 } from '../domain/types';
 import { uuidv7 } from '../domain/uuidv7';
 import { type CadenceDB, db as defaultDb } from './schema';
@@ -324,7 +325,13 @@ export interface CreateLogEntryInput {
   entryType: EntryType;
   occurredAt?: number;
   occurredTz?: string;
-  intensity?: number | null;
+  urgeTarget?: UrgeTarget | null;
+  watchedPorn?: boolean | null;
+  masturbated?: boolean | null;
+  orgasmed?: boolean | null;
+  durationMinutes?: number | null;
+  energy?: number | null;
+  horniness?: number | null;
   tagIds?: string[];
   thoughts?: string | null;
   isComplete?: 0 | 1;
@@ -340,10 +347,16 @@ export async function createLogEntry(
     entryType: input.entryType,
     occurredAt: input.occurredAt ?? now,
     occurredTz: input.occurredTz ?? getLocalTimezone(),
-    intensity: input.intensity ?? null,
+    urgeTarget: input.urgeTarget ?? null,
+    watchedPorn: input.watchedPorn ?? null,
+    masturbated: input.masturbated ?? null,
+    orgasmed: input.orgasmed ?? null,
+    durationMinutes: input.durationMinutes ?? null,
+    energy: input.energy ?? null,
+    horniness: input.horniness ?? null,
     tagIds: input.tagIds ? Array.from(new Set(input.tagIds)) : [],
     thoughts: input.thoughts?.trim() || null,
-    isComplete: input.isComplete ?? 0,
+    isComplete: input.isComplete ?? (input.entryType === 'check_in' ? 1 : 0),
     createdAt: now,
     clientUpdatedAt: now,
     deletedAt: null,
@@ -361,7 +374,13 @@ export interface UpdateLogEntryInput {
   entryType?: EntryType;
   occurredAt?: number;
   occurredTz?: string;
-  intensity?: number | null;
+  urgeTarget?: UrgeTarget | null;
+  watchedPorn?: boolean | null;
+  masturbated?: boolean | null;
+  orgasmed?: boolean | null;
+  durationMinutes?: number | null;
+  energy?: number | null;
+  horniness?: number | null;
   tagIds?: string[];
   thoughts?: string | null;
   isComplete?: 0 | 1;
@@ -382,7 +401,14 @@ export async function updateLogEntry(
       entryType: patch.entryType ?? existing.entryType,
       occurredAt: patch.occurredAt ?? existing.occurredAt,
       occurredTz: patch.occurredTz ?? existing.occurredTz,
-      intensity: patch.intensity !== undefined ? patch.intensity : existing.intensity,
+      urgeTarget: patch.urgeTarget !== undefined ? patch.urgeTarget : existing.urgeTarget,
+      watchedPorn: patch.watchedPorn !== undefined ? patch.watchedPorn : existing.watchedPorn,
+      masturbated: patch.masturbated !== undefined ? patch.masturbated : existing.masturbated,
+      orgasmed: patch.orgasmed !== undefined ? patch.orgasmed : existing.orgasmed,
+      durationMinutes:
+        patch.durationMinutes !== undefined ? patch.durationMinutes : existing.durationMinutes,
+      energy: patch.energy !== undefined ? patch.energy : existing.energy,
+      horniness: patch.horniness !== undefined ? patch.horniness : existing.horniness,
       tagIds: patch.tagIds !== undefined ? Array.from(new Set(patch.tagIds)) : existing.tagIds,
       thoughts:
         patch.thoughts !== undefined ? patch.thoughts?.trim() || null : existing.thoughts,

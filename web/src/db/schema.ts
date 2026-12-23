@@ -41,6 +41,39 @@ export class CadenceDB extends Dexie {
       outbox: 'recordKey, entityType, updatedAt',
       meta: 'key',
     });
+    this.version(3)
+      .stores({
+        trackerConfig: 'id',
+        tagCategories: 'id, sortOrder, deletedAt',
+        tags: 'id, categoryId, deletedAt',
+        logEntries: 'id, entryType, occurredAt, isComplete, deletedAt, *tagIds',
+        outbox: 'recordKey, entityType, updatedAt',
+        meta: 'key',
+      })
+      .upgrade(async (tx) => {
+        await tx
+          .table('logEntries')
+          .toCollection()
+          .modify((entry: Record<string, unknown>) => {
+            if (entry.entryType === 'relapse') {
+              entry.entryType = 'solo';
+              entry.watchedPorn = true;
+              entry.masturbated = null;
+              entry.orgasmed = null;
+            } else {
+              if (entry.watchedPorn === undefined) entry.watchedPorn = null;
+              if (entry.masturbated === undefined) entry.masturbated = null;
+              if (entry.orgasmed === undefined) entry.orgasmed = null;
+            }
+            if (entry.urgeTarget === undefined) entry.urgeTarget = null;
+            if (entry.durationMinutes === undefined) entry.durationMinutes = null;
+            if (entry.energy === undefined) entry.energy = null;
+            if (entry.horniness === undefined) {
+              entry.horniness = entry.intensity ?? null;
+            }
+            delete entry.intensity;
+          });
+      });
   }
 }
 

@@ -22,7 +22,7 @@ import {
   IconSettings,
   IconTag,
 } from './components/Icons';
-import { RelapseConfirmModal } from './components/RelapseConfirmModal';
+import { RelapseConfirmModal, type RelapseConfirmPayload } from './components/RelapseConfirmModal';
 import { ToastProvider, useToast } from './components/ToastContext';
 import { useLiveQuery } from './db/liveQuery';
 import {
@@ -41,7 +41,7 @@ import {
   runSyncCycle,
   type SyncCredentials,
 } from './db/sync';
-import type { LogEntry, ThemePreference } from './domain/types';
+import type { EntryType, LogEntry, ThemePreference } from './domain/types';
 import { InboxPage } from './pages/InboxPage';
 import { SettingsPage, type UiSyncStatus } from './pages/SettingsPage';
 import { StreakPage } from './pages/StreakPage';
@@ -82,6 +82,10 @@ function CadenceShell() {
   const [baselineModalOpen, setBaselineModalOpen] = createSignal(false);
   const [entryModalOpen, setEntryModalOpen] = createSignal(false);
   const [editingEntry, setEditingEntry] = createSignal<LogEntry | null>(null);
+  const [initialEntryType, setInitialEntryType] = createSignal<EntryType>('urge');
+  const [initialSoloPreset, setInitialSoloPreset] = createSignal<'porn' | 'masturbation' | undefined>(
+    undefined,
+  );
   const [relapsePromptStreakMs, setRelapsePromptStreakMs] = createSignal<number | null>(null);
 
   // Sync state
@@ -311,15 +315,19 @@ function CadenceShell() {
     });
   };
 
-  const handleConfirmRelapse = async (occurredAt: number) => {
+  const handleConfirmRelapse = async (payload: RelapseConfirmPayload) => {
     const entry = await createLogEntry({
-      entryType: 'relapse',
-      occurredAt,
+      entryType: 'solo',
+      occurredAt: payload.occurredAt,
+      watchedPorn: true,
+      masturbated: payload.masturbated,
+      orgasmed: payload.orgasmed,
+      durationMinutes: payload.durationMinutes,
       isComplete: 0,
     });
     setRelapsePromptStreakMs(null);
     toast.push({
-      message: 'Logged relapse',
+      message: 'Logged porn relapse',
       detail: 'Streak recalculated from events. Add details whenever ready.',
       durationMs: 7000,
       actions: [
@@ -341,8 +349,18 @@ function CadenceShell() {
     });
   };
 
-  const openNewEntry = () => {
+  const openNewEntry = (preset?: 'urge' | 'check_in' | 'masturbation' | 'sex') => {
     setEditingEntry(null);
+    if (preset === 'masturbation') {
+      setInitialEntryType('solo');
+      setInitialSoloPreset('masturbation');
+    } else if (preset) {
+      setInitialEntryType(preset);
+      setInitialSoloPreset(undefined);
+    } else {
+      setInitialEntryType('urge');
+      setInitialSoloPreset(undefined);
+    }
     setEntryModalOpen(true);
   };
 
@@ -376,7 +394,7 @@ function CadenceShell() {
           <button
             type="button"
             id="sidebar-log-btn"
-            onClick={openNewEntry}
+            onClick={() => openNewEntry()}
             class="flex w-full items-center justify-center gap-2 rounded-xl border border-border bg-surface-raised px-3.5 py-2 text-xs font-semibold text-ink transition hover:border-border-strong"
           >
             <IconPlus size={15} />
@@ -431,7 +449,7 @@ function CadenceShell() {
         </div>
         <button
           type="button"
-          onClick={openNewEntry}
+          onClick={() => openNewEntry()}
           class="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface-raised px-3 py-1.5 text-xs font-semibold text-ink"
         >
           <IconPlus size={14} />
@@ -451,6 +469,7 @@ function CadenceShell() {
               onEditBaseline={() => setBaselineModalOpen(true)}
               onQuickUrge={handleQuickUrge}
               onQuickRelapse={(currentStreakMs) => setRelapsePromptStreakMs(currentStreakMs)}
+              onQuickContext={(preset) => openNewEntry(preset)}
               onOpenAnalytics={() => setActiveTab('analytics')}
               onOpenInbox={() => setActiveTab('inbox')}
             />
@@ -470,7 +489,7 @@ function CadenceShell() {
               tags={tags()}
               entries={entries()}
               onEditEntry={openEditEntry}
-              onNewEntry={openNewEntry}
+              onNewEntry={() => openNewEntry()}
             />
           </Match>
 
@@ -569,6 +588,8 @@ function CadenceShell() {
       <EntryEditorModal
         open={entryModalOpen()}
         editingEntry={editingEntry()}
+        initialEntryType={initialEntryType()}
+        initialSoloPreset={initialSoloPreset()}
         startedAt={baselineStartedAt()}
         categories={categories()}
         tags={tags()}

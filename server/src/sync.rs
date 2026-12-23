@@ -4,7 +4,7 @@ use sqlx::{Row, SqlitePool};
 use crate::auth::now_ms;
 use crate::dto::{
     EXPORT_SCHEMA_VERSION, EntryType, ExportEnvelope, LogEntryDto, SyncConflict, SyncEntityBatch,
-    SyncPullResponse, SyncPushResponse, TagCategoryDto, TagDto, TrackerConfigDto,
+    SyncPullResponse, SyncPushResponse, TagCategoryDto, TagDto, TrackerConfigDto, UrgeTarget,
 };
 
 #[derive(Debug)]
@@ -58,12 +58,56 @@ fn row_to_tag(row: &SqliteRow) -> TagDto {
     }
 }
 
+fn entry_type_from_str(s: &str) -> EntryType {
+    match s {
+        "solo" => EntryType::Solo,
+        "sex" => EntryType::Sex,
+        "check_in" => EntryType::CheckIn,
+        _ => EntryType::Urge,
+    }
+}
+
+fn entry_type_to_str(t: EntryType) -> &'static str {
+    match t {
+        EntryType::Urge => "urge",
+        EntryType::Solo => "solo",
+        EntryType::Sex => "sex",
+        EntryType::CheckIn => "check_in",
+    }
+}
+
+fn urge_target_from_opt(s: Option<String>) -> Option<UrgeTarget> {
+    match s.as_deref() {
+        Some("porn") => Some(UrgeTarget::Porn),
+        Some("masturbation") => Some(UrgeTarget::Masturbation),
+        Some("both") => Some(UrgeTarget::Both),
+        _ => None,
+    }
+}
+
+fn urge_target_to_str(t: Option<UrgeTarget>) -> Option<&'static str> {
+    t.map(|v| match v {
+        UrgeTarget::Porn => "porn",
+        UrgeTarget::Masturbation => "masturbation",
+        UrgeTarget::Both => "both",
+    })
+}
+
+fn bool_opt_from_sql(v: Option<i64>) -> Option<bool> {
+    v.map(|n| n != 0)
+}
+
+fn bool_opt_to_sql(v: Option<bool>) -> Option<i64> {
+    v.map(|b| if b { 1 } else { 0 })
+}
+
 fn row_to_log_entry(row: &SqliteRow) -> LogEntryDto {
     let entry_type_str: String = row.get("entry_type");
-    let entry_type = match entry_type_str.as_str() {
-        "relapse" => EntryType::Relapse,
-        _ => EntryType::Urge,
-    };
+    let entry_type = entry_type_from_str(&entry_type_str);
+    let urge_target_raw: Option<String> = row.get("urge_target");
+    let watched_porn_raw: Option<i64> = row.get("watched_porn");
+    let masturbated_raw: Option<i64> = row.get("masturbated");
+    let orgasmed_raw: Option<i64> = row.get("orgasmed");
     let tag_ids_json: String = row.get("tag_ids");
     let tag_ids: Vec<String> = serde_json::from_str(&tag_ids_json).unwrap_or_default();
     let is_complete_int: i64 = row.get("is_complete");
@@ -73,7 +117,13 @@ fn row_to_log_entry(row: &SqliteRow) -> LogEntryDto {
         entry_type,
         occurred_at: row.get("occurred_at"),
         occurred_tz: row.get("occurred_tz"),
-        intensity: row.get("intensity"),
+        urge_target: urge_target_from_opt(urge_target_raw),
+        watched_porn: bool_opt_from_sql(watched_porn_raw),
+        masturbated: bool_opt_from_sql(masturbated_raw),
+        orgasmed: bool_opt_from_sql(orgasmed_raw),
+        duration_minutes: row.get("duration_minutes"),
+        energy: row.get("energy"),
+        horniness: row.get("horniness"),
         tag_ids,
         thoughts: row.get("thoughts"),
         is_complete: is_complete_int != 0,
@@ -90,10 +140,26 @@ pub async fn process_push(
     batch: SyncEntityBatch,
 ) -> Result<SyncPushResponse, SyncError> {
     for entry in &batch.log_entries {
-        if let Some(intensity) = entry.intensity {
-            if !(1..=5).contains(&intensity) {
+        if let Some(energy) = entry.energy {
+            if !(1..=5).contains(&energy) {
                 return Err(SyncError::BadRequest(format!(
-                    "Log entry {} intensity must be between 1 and 5 (got {intensity}).",
+                    "Log entry {} energy must be between 1 and 5 (got {energy}).",
+                    entry.id
+                )));
+            }
+        }
+        if let Some(horniness) = entry.horniness {
+            if !(1..=5).contains(&horniness) {
+                return Err(SyncError::BadRequest(format!(
+                    "Log entry {} horniness must be between 1 and 5 (got {horniness}).",
+                    entry.id
+                )));
+            }
+        }
+        if let Some(duration_minutes) = entry.duration_minutes {
+            if duration_minutes < 1 {
+                return Err(SyncError::BadRequest(format!(
+                    "Log entry {} duration_minutes must be at least 1 (got {duration_minutes}).",
                     entry.id
                 )));
             }
@@ -265,8 +331,9 @@ async fn process_push_inner(
     // 4. log_entries
     for entry in batch.log_entries {
         let existing_row = sqlx::query(
-            "SELECT id, entry_type, occurred_at, occurred_tz, intensity, tag_ids, thoughts,
-                    is_complete, created_at, client_updated_at, deleted_at, server_seq
+            "SELECT id, entry_type, occurred_at, occurred_tz, urge_target, watched_porn,
+                    masturbated, orgasmed, duration_minutes, energy, horniness, tag_ids,
+                    thoughts, is_complete, created_at, client_updated_at, deleted_at, server_seq
              FROM log_entries WHERE id = ?1",
         )
         .bind(&entry.id)
@@ -283,24 +350,32 @@ async fn process_push_inner(
 
         if should_apply {
             current_seq += 1;
-            let entry_type_str = match entry.entry_type {
-                EntryType::Urge => "urge",
-                EntryType::Relapse => "relapse",
-            };
+            let entry_type_str = entry_type_to_str(entry.entry_type);
+            let urge_target_str = urge_target_to_str(entry.urge_target);
+            let watched_porn_int = bool_opt_to_sql(entry.watched_porn);
+            let masturbated_int = bool_opt_to_sql(entry.masturbated);
+            let orgasmed_int = bool_opt_to_sql(entry.orgasmed);
             let tag_ids_json =
                 serde_json::to_string(&entry.tag_ids).unwrap_or_else(|_| "[]".to_string());
             let is_complete_int: i64 = if entry.is_complete { 1 } else { 0 };
 
             sqlx::query(
                 "INSERT INTO log_entries (
-                     id, entry_type, occurred_at, occurred_tz, intensity, tag_ids, thoughts,
-                     is_complete, created_at, client_updated_at, deleted_at, server_seq
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+                     id, entry_type, occurred_at, occurred_tz, urge_target, watched_porn,
+                     masturbated, orgasmed, duration_minutes, energy, horniness, tag_ids,
+                     thoughts, is_complete, created_at, client_updated_at, deleted_at, server_seq
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
                  ON CONFLICT(id) DO UPDATE SET
                      entry_type = excluded.entry_type,
                      occurred_at = excluded.occurred_at,
                      occurred_tz = excluded.occurred_tz,
-                     intensity = excluded.intensity,
+                     urge_target = excluded.urge_target,
+                     watched_porn = excluded.watched_porn,
+                     masturbated = excluded.masturbated,
+                     orgasmed = excluded.orgasmed,
+                     duration_minutes = excluded.duration_minutes,
+                     energy = excluded.energy,
+                     horniness = excluded.horniness,
                      tag_ids = excluded.tag_ids,
                      thoughts = excluded.thoughts,
                      is_complete = excluded.is_complete,
@@ -313,7 +388,13 @@ async fn process_push_inner(
             .bind(entry_type_str)
             .bind(entry.occurred_at)
             .bind(&entry.occurred_tz)
-            .bind(entry.intensity)
+            .bind(urge_target_str)
+            .bind(watched_porn_int)
+            .bind(masturbated_int)
+            .bind(orgasmed_int)
+            .bind(entry.duration_minutes)
+            .bind(entry.energy)
+            .bind(entry.horniness)
             .bind(tag_ids_json)
             .bind(&entry.thoughts)
             .bind(is_complete_int)
@@ -428,8 +509,9 @@ pub async fn process_pull(
     .collect();
 
     let log_entries = sqlx::query(
-        "SELECT id, entry_type, occurred_at, occurred_tz, intensity, tag_ids, thoughts,
-                is_complete, created_at, client_updated_at, deleted_at, server_seq
+        "SELECT id, entry_type, occurred_at, occurred_tz, urge_target, watched_porn,
+                masturbated, orgasmed, duration_minutes, energy, horniness, tag_ids,
+                thoughts, is_complete, created_at, client_updated_at, deleted_at, server_seq
          FROM log_entries
          WHERE server_seq > ?1 AND server_seq <= ?2
          ORDER BY server_seq ASC",
@@ -487,8 +569,9 @@ pub async fn build_export_envelope(pool: &SqlitePool) -> Result<ExportEnvelope, 
     .collect();
 
     let log_entries = sqlx::query(
-        "SELECT id, entry_type, occurred_at, occurred_tz, intensity, tag_ids, thoughts,
-                is_complete, created_at, client_updated_at, deleted_at, server_seq
+        "SELECT id, entry_type, occurred_at, occurred_tz, urge_target, watched_porn,
+                masturbated, orgasmed, duration_minutes, energy, horniness, tag_ids,
+                thoughts, is_complete, created_at, client_updated_at, deleted_at, server_seq
          FROM log_entries ORDER BY occurred_at ASC",
     )
     .fetch_all(&mut *tx)

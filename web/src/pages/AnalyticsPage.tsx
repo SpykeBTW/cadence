@@ -8,6 +8,7 @@ import {
   computeAnalyticsSummary,
   computeConversionByCategory,
   computeFrequencyTrend,
+  computeStateTrend,
   computeWeekdayHourHeatmap,
   filterEntriesInRange,
 } from '../domain/analytics';
@@ -65,6 +66,16 @@ export function AnalyticsPage(props: AnalyticsPageProps) {
     ),
   );
 
+  const stateTrendPoints = createMemo(() =>
+    computeStateTrend(
+      props.startedAt,
+      props.entries,
+      range(),
+      props.nowMs,
+      getLocalTimezone(),
+    ),
+  );
+
   const conversionGroups = createMemo(() =>
     computeConversionByCategory(scopedEntries(), props.categories, props.tags),
   );
@@ -106,6 +117,8 @@ export function AnalyticsPage(props: AnalyticsPageProps) {
           urge: '#e0a526',
           relapse: '#e06c65',
           accent: '#2dd4bf',
+          energy: '#60a5fa',
+          sex: '#34d399',
           lowSample: 'rgba(143, 155, 176, 0.38)',
         }
       : {
@@ -119,6 +132,8 @@ export function AnalyticsPage(props: AnalyticsPageProps) {
           urge: '#c9850c',
           relapse: '#be4842',
           accent: '#0f766e',
+          energy: '#2563eb',
+          sex: '#15803d',
           lowSample: 'rgba(85, 96, 112, 0.35)',
         },
   );
@@ -357,6 +372,81 @@ export function AnalyticsPage(props: AnalyticsPageProps) {
     };
   });
 
+  const stateTrendChartOption = createMemo<EChartsCoreOption>(() => {
+    const pts = stateTrendPoints();
+    const pal = chartPalette();
+    const hasSexPoints = pts.some((p) => p.avgSexEnjoyment !== null);
+
+    return {
+      animationDuration: 350,
+      tooltip: {
+        trigger: 'axis',
+        backgroundColor: pal.tooltipBg,
+        borderColor: pal.tooltipBorder,
+        textStyle: { color: pal.ink, fontSize: 12 },
+      },
+      legend: {
+        top: 0,
+        right: 0,
+        textStyle: { color: pal.muted, fontSize: 12 },
+        itemWidth: 10,
+        itemHeight: 10,
+      },
+      grid: { left: 32, right: 16, top: 38, bottom: 28 },
+      xAxis: {
+        type: 'category',
+        data: pts.map((p) => p.label),
+        axisLine: { lineStyle: { color: pal.grid } },
+        axisTick: { show: false },
+        axisLabel: { color: pal.muted, fontSize: 11 },
+      },
+      yAxis: {
+        type: 'value',
+        min: 1,
+        max: 5,
+        interval: 1,
+        splitLine: { lineStyle: { color: pal.grid, type: 'dashed' } },
+        axisLabel: { color: pal.muted, fontSize: 11 },
+      },
+      series: [
+        {
+          name: 'Energy',
+          type: 'line',
+          connectNulls: true,
+          smooth: 0.3,
+          symbolSize: 6,
+          lineStyle: { color: pal.energy, width: 2 },
+          itemStyle: { color: pal.energy },
+          data: pts.map((p) => p.avgEnergy),
+        },
+        {
+          name: 'Horniness',
+          type: 'line',
+          connectNulls: true,
+          smooth: 0.3,
+          symbolSize: 6,
+          lineStyle: { color: pal.urge, width: 2 },
+          itemStyle: { color: pal.urge },
+          data: pts.map((p) => p.avgHorniness),
+        },
+        ...(hasSexPoints
+          ? [
+              {
+                name: 'Sex enjoyment',
+                type: 'line',
+                connectNulls: true,
+                showSymbol: true,
+                symbolSize: 8,
+                lineStyle: { color: pal.sex, width: 1.5, type: 'dashed' },
+                itemStyle: { color: pal.sex },
+                data: pts.map((p) => p.avgSexEnjoyment),
+              },
+            ]
+          : []),
+      ],
+    };
+  });
+
   return (
     <section class="space-y-6">
       <div class="flex flex-wrap items-end justify-between gap-4">
@@ -414,7 +504,7 @@ export function AnalyticsPage(props: AnalyticsPageProps) {
               <span class="mx-1 text-xs font-normal text-ink-faint">/</span>
               <span class="text-relapse">{summary().totalRelapses}</span>
             </p>
-            <p class="mt-0.5 text-[11px] text-ink-faint">urges / relapses</p>
+            <p class="mt-0.5 text-[11px] text-ink-faint">urges / porn relapses</p>
           </div>
           <div class="cadence-card rounded-2xl p-4">
             <p class="text-[11px] font-medium tracking-wider text-ink-faint uppercase">
@@ -425,7 +515,61 @@ export function AnalyticsPage(props: AnalyticsPageProps) {
                 ? `${Math.round(summary().overallConversionRate! * 100)}%`
                 : '—'}
             </p>
-            <p class="mt-0.5 text-[11px] text-ink-faint">relapses / all events</p>
+            <p class="mt-0.5 text-[11px] text-ink-faint">porn relapses / urges+relapses</p>
+          </div>
+        </div>
+
+        {/* Porn Breakdown & Context Summary */}
+        <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div class="cadence-card rounded-2xl p-4">
+            <p class="text-[11px] font-medium tracking-wider text-ink-faint uppercase">
+              Porn breakdown
+            </p>
+            <p class="mt-1.5 font-mono text-sm font-semibold text-ink tabular-nums">
+              {summary().pornWatchOnlyCount} watch · {summary().pornMasturbationCount} w/ mast.
+            </p>
+            <Show when={summary().pornUnspecifiedCount > 0}>
+              <p class="mt-0.5 text-[11px] text-ink-faint">
+                +{summary().pornUnspecifiedCount} unspecified
+              </p>
+            </Show>
+          </div>
+          <div class="cadence-card rounded-2xl p-4">
+            <p class="text-[11px] font-medium tracking-wider text-ink-faint uppercase">
+              Masturbation (no porn)
+            </p>
+            <p class="mt-1.5 font-mono text-lg font-semibold text-solo tabular-nums">
+              {summary().pornFreeMasturbationCount}
+            </p>
+            <p class="mt-0.5 text-[11px] text-ink-faint">does not reset streak</p>
+          </div>
+          <div class="cadence-card rounded-2xl p-4">
+            <p class="text-[11px] font-medium tracking-wider text-ink-faint uppercase">
+              Sex context
+            </p>
+            <p class="mt-1.5 font-mono text-lg font-semibold text-sex tabular-nums">
+              {summary().totalSex}
+            </p>
+            <p class="mt-0.5 text-[11px] text-ink-faint">
+              {summary().avgSexEnjoyment !== null
+                ? `avg ${summary().avgSexEnjoyment!.toFixed(1)}/5 · `
+                : ''}
+              {summary().sexOrgasmCount} orgasm{summary().sexOrgasmCount === 1 ? '' : 's'}
+            </p>
+          </div>
+          <div class="cadence-card rounded-2xl p-4">
+            <p class="text-[11px] font-medium tracking-wider text-ink-faint uppercase">
+              Check-ins &amp; state
+            </p>
+            <p class="mt-1.5 font-mono text-lg font-semibold text-checkin tabular-nums">
+              {summary().totalCheckIns}
+            </p>
+            <p class="mt-0.5 text-[11px] text-ink-faint">
+              {summary().avgEnergy !== null ? `E ${summary().avgEnergy!.toFixed(1)}` : 'E —'} ·{' '}
+              {summary().avgBaselineHorniness !== null
+                ? `H ${summary().avgBaselineHorniness!.toFixed(1)}`
+                : 'H —'}
+            </p>
           </div>
         </div>
 
@@ -556,6 +700,21 @@ export function AnalyticsPage(props: AnalyticsPageProps) {
             <EChart option={heatmapChartOption()} height="270px" />
           </Show>
         </div>
+        {/* Chart 4: Energy & Horniness Trend */}
+        <Show when={stateTrendPoints().length > 0}>
+          <div class="cadence-card rounded-2xl p-5">
+            <div class="mb-4">
+              <h2 class="text-base font-semibold tracking-tight text-ink">
+                Energy &amp; horniness trend
+              </h2>
+              <p class="mt-0.5 text-xs text-ink-muted">
+                Daily averages across check-ins and event ratings. Sex enjoyment is plotted
+                separately from baseline horniness.
+              </p>
+            </div>
+            <EChart option={stateTrendChartOption()} height="240px" />
+          </div>
+        </Show>
       </div>
     </section>
   );

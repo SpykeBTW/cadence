@@ -1,6 +1,6 @@
 import type { components } from './generated';
 
-export const SYNC_PROTOCOL_VERSION = 1;
+export const SYNC_PROTOCOL_VERSION = 2;
 
 export type ErrorResponseDto = components['schemas']['ErrorResponse'];
 export type LoginResponseDto = components['schemas']['LoginResponse'];

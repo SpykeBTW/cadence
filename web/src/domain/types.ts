@@ -1,4 +1,12 @@
-export type EntryType = 'urge' | 'relapse';
+export type EntryType = 'urge' | 'solo' | 'sex' | 'check_in';
+
+export type UrgeTarget = 'porn' | 'masturbation' | 'both';
+
+export const URGE_TARGET_LABELS: Record<UrgeTarget, string> = {
+  porn: 'Porn',
+  masturbation: 'Masturbation',
+  both: 'Porn & Masturbation',
+};
 
 export interface TrackerConfig {
   id: 'default';
@@ -34,7 +42,13 @@ export interface LogEntry {
   entryType: EntryType;
   occurredAt: number;
   occurredTz: string;
-  intensity: number | null;
+  urgeTarget: UrgeTarget | null;
+  watchedPorn: boolean | null;
+  masturbated: boolean | null;
+  orgasmed: boolean | null;
+  durationMinutes: number | null;
+  energy: number | null;
+  horniness: number | null;
   tagIds: string[];
   thoughts: string | null;
   isComplete: 0 | 1;
@@ -42,6 +56,38 @@ export interface LogEntry {
   clientUpdatedAt: number;
   deletedAt: number | null;
   serverSeq: number | null;
+}
+
+/**
+ * Single source of truth for whether an entry resets the porn-free streak
+ * and counts as a relapse across analytics.
+ */
+export function isPornRelapse(entry: Pick<LogEntry, 'watchedPorn'>): boolean {
+  return entry.watchedPorn === true;
+}
+
+export function isPornFreeMasturbation(
+  entry: Pick<LogEntry, 'entryType' | 'watchedPorn' | 'masturbated'>,
+): boolean {
+  return entry.entryType === 'solo' && entry.watchedPorn !== true && entry.masturbated === true;
+}
+
+export function getEntryDisplayLabel(
+  entry: Pick<LogEntry, 'entryType' | 'watchedPorn' | 'masturbated'>,
+): string {
+  switch (entry.entryType) {
+    case 'urge':
+      return 'Urge';
+    case 'sex':
+      return 'Sex';
+    case 'check_in':
+      return 'Check-in';
+    case 'solo':
+      if (entry.watchedPorn === true && entry.masturbated === true) return 'Porn + Masturbation';
+      if (entry.watchedPorn === true && entry.masturbated === false) return 'Watched porn';
+      if (entry.watchedPorn === true) return 'Porn relapse';
+      return 'Masturbation';
+  }
 }
 
 export type SyncEntityType = 'tracker_config' | 'tag_category' | 'tag' | 'log_entry';

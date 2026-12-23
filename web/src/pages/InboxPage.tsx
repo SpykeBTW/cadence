@@ -1,7 +1,26 @@
 import { For, Show, createMemo } from 'solid-js';
 import { markLogEntryComplete, softDeleteLogEntry } from '../db/repository';
 import { formatEntryTimestamp, formatRelativeTime } from '../domain/time';
-import type { LogEntry } from '../domain/types';
+import {
+  URGE_TARGET_LABELS,
+  getEntryDisplayLabel,
+  isPornRelapse,
+  type LogEntry,
+} from '../domain/types';
+
+function inboxBadgeClass(entry: LogEntry): string {
+  if (isPornRelapse(entry)) return 'bg-relapse-soft text-relapse';
+  switch (entry.entryType) {
+    case 'urge':
+      return 'bg-urge-soft text-urge';
+    case 'solo':
+      return 'bg-solo-soft text-solo';
+    case 'sex':
+      return 'bg-sex-soft text-sex';
+    case 'check_in':
+      return 'bg-checkin-soft text-checkin';
+  }
+}
 import { IconCheck, IconEdit, IconInbox, IconTrash } from '../components/Icons';
 import { useToast } from '../components/ToastContext';
 
@@ -35,7 +54,7 @@ export function InboxPage(props: InboxPageProps) {
       <div>
         <h1 class="text-2xl font-semibold tracking-tight text-ink">Incomplete logs</h1>
         <p class="mt-1 text-sm text-ink-muted">
-          Quick-logged urges and relapses waiting for optional tags, intensity, or reflection.
+          Quick-logged entries waiting for optional tags, details, or reflection.
         </p>
       </div>
 
@@ -61,14 +80,27 @@ export function InboxPage(props: InboxPageProps) {
                 <div class="min-w-0 flex-1">
                   <div class="flex flex-wrap items-center gap-2">
                     <span
-                      class={`rounded-md px-2 py-0.5 text-[11px] font-semibold uppercase ${
-                        entry.entryType === 'urge'
-                          ? 'bg-urge-soft text-urge'
-                          : 'bg-relapse-soft text-relapse'
-                      }`}
+                      class={`rounded-md px-2 py-0.5 text-[11px] font-semibold uppercase ${inboxBadgeClass(entry)}`}
                     >
-                      {entry.entryType}
+                      {getEntryDisplayLabel(entry)}
                     </span>
+                    <Show when={entry.entryType === 'urge' && entry.urgeTarget}>
+                      {(target) => (
+                        <span class="rounded-md border border-border bg-surface-subtle px-2 py-0.5 text-[11px] text-ink-muted">
+                          {URGE_TARGET_LABELS[target()]}
+                        </span>
+                      )}
+                    </Show>
+                    <Show when={entry.orgasmed === true}>
+                      <span class="rounded-md border border-border bg-surface-subtle px-2 py-0.5 text-[11px] text-ink-muted">
+                        Orgasm
+                      </span>
+                    </Show>
+                    <Show when={entry.durationMinutes !== null}>
+                      <span class="rounded-md border border-border bg-surface-subtle px-2 py-0.5 font-mono text-[11px] text-ink-muted tabular-nums">
+                        {entry.durationMinutes}m
+                      </span>
+                    </Show>
                     <span class="font-mono text-xs text-ink-muted tabular-nums">
                       {formatEntryTimestamp(entry.occurredAt, entry.occurredTz)}
                     </span>

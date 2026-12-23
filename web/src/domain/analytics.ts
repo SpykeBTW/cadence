@@ -1,12 +1,31 @@
-import { DAY_MS, type LogEntry, type Tag, type TagCategory, type TimeRangeKey } from './types';
+import {
+  DAY_MS,
+  isPornFreeMasturbation,
+  isPornRelapse,
+  type LogEntry,
+  type Tag,
+  type TagCategory,
+  type TimeRangeKey,
+} from './types';
 
 export interface DailyFrequencyPoint {
   dateKey: string; // YYYY-MM-DD in local timezone
   label: string;   // e.g. "Dec 04"
   urges: number;
   relapses: number;
+  pornFreeMasturbation: number;
+  sex: number;
+  /** Recovery events only (urges + porn relapses). */
   total: number;
   rollingAvg7d: number;
+}
+
+export interface StateTrendPoint {
+  dateKey: string;
+  label: string;
+  avgEnergy: number | null;
+  avgHorniness: number | null;
+  avgSexEnjoyment: number | null;
 }
 
 export interface TagConversionRow {
@@ -35,7 +54,16 @@ export interface AnalyticsSummary {
   totalRelapses: number;
   totalEvents: number;
   overallConversionRate: number | null;
-  avgIntensity: number | null;
+  pornWatchOnlyCount: number;
+  pornMasturbationCount: number;
+  pornUnspecifiedCount: number;
+  pornFreeMasturbationCount: number;
+  totalSex: number;
+  sexOrgasmCount: number;
+  avgSexEnjoyment: number | null;
+  totalCheckIns: number;
+  avgEnergy: number | null;
+  avgBaselineHorniness: number | null;
 }
 
 export function getRangeStartMs(range: TimeRangeKey, startedAt: number, nowMs: number = Date.now()): number {
@@ -86,15 +114,50 @@ export function filterEntriesInRange(
 export function computeAnalyticsSummary(entries: ReadonlyArray<LogEntry>): AnalyticsSummary {
   let totalUrges = 0;
   let totalRelapses = 0;
-  let intensitySum = 0;
-  let intensityCount = 0;
+  let pornWatchOnlyCount = 0;
+  let pornMasturbationCount = 0;
+  let pornUnspecifiedCount = 0;
+  let pornFreeMasturbationCount = 0;
+  let totalSex = 0;
+  let sexOrgasmCount = 0;
+  let sexEnjoymentSum = 0;
+  let sexEnjoymentCount = 0;
+  let totalCheckIns = 0;
+  let energySum = 0;
+  let energyCount = 0;
+  let baselineHorninessSum = 0;
+  let baselineHorninessCount = 0;
 
   for (const e of entries) {
-    if (e.entryType === 'urge') totalUrges += 1;
-    else totalRelapses += 1;
-    if (e.intensity !== null) {
-      intensitySum += e.intensity;
-      intensityCount += 1;
+    if (e.deletedAt !== null) continue;
+
+    if (e.entryType === 'urge') {
+      totalUrges += 1;
+    } else if (isPornRelapse(e)) {
+      totalRelapses += 1;
+      if (e.masturbated === false) pornWatchOnlyCount += 1;
+      else if (e.masturbated === true) pornMasturbationCount += 1;
+      else pornUnspecifiedCount += 1;
+    } else if (isPornFreeMasturbation(e)) {
+      pornFreeMasturbationCount += 1;
+    } else if (e.entryType === 'sex') {
+      totalSex += 1;
+      if (e.orgasmed === true) sexOrgasmCount += 1;
+      if (e.horniness !== null) {
+        sexEnjoymentSum += e.horniness;
+        sexEnjoymentCount += 1;
+      }
+    } else if (e.entryType === 'check_in') {
+      totalCheckIns += 1;
+    }
+
+    if (e.energy !== null) {
+      energySum += e.energy;
+      energyCount += 1;
+    }
+    if (e.entryType !== 'sex' && e.horniness !== null) {
+      baselineHorninessSum += e.horniness;
+      baselineHorninessCount += 1;
     }
   }
 
@@ -104,13 +167,24 @@ export function computeAnalyticsSummary(entries: ReadonlyArray<LogEntry>): Analy
     totalRelapses,
     totalEvents,
     overallConversionRate: totalEvents > 0 ? totalRelapses / totalEvents : null,
-    avgIntensity: intensityCount > 0 ? intensitySum / intensityCount : null,
+    pornWatchOnlyCount,
+    pornMasturbationCount,
+    pornUnspecifiedCount,
+    pornFreeMasturbationCount,
+    totalSex,
+    sexOrgasmCount,
+    avgSexEnjoyment: sexEnjoymentCount > 0 ? sexEnjoymentSum / sexEnjoymentCount : null,
+    totalCheckIns,
+    avgEnergy: energyCount > 0 ? energySum / energyCount : null,
+    avgBaselineHorniness:
+      baselineHorninessCount > 0 ? baselineHorninessSum / baselineHorninessCount : null,
   };
 }
 
 /**
- * Computes daily frequency bars (urges & relapses) plus a 7-day rolling average
- * of total logged events across the selected range.
+ * Computes daily frequency bars (urges & porn relapses) plus a 7-day rolling average
+ * of recovery events (urges + porn relapses) across the selected range.
+ * Context events (`pornFreeMasturbation`, `sex`) are reported separately.
  */
 export function computeFrequencyTrend(
   startedAt: number,
@@ -135,12 +209,22 @@ export function computeFrequencyTrend(
     earliestMs = Math.min(earliestEntry, nowMs - 13 * DAY_MS);
   }
 
-  const bucketMap = new Map<string, { urges: number; relapses: number }>();
+  const bucketMap = new Map<
+    string,
+    { urges: number; relapses: number; pornFreeMasturbation: number; sex: number }
+  >();
   for (const e of filtered) {
     const key = toLocalDateKey(e.occurredAt, e.occurredTz || displayTz);
-    const cur = bucketMap.get(key) ?? { urges: 0, relapses: 0 };
-    if (e.entryType === 'urge') cur.urges += 1;
-    else cur.relapses += 1;
+    const cur = bucketMap.get(key) ?? { urges: 0, relapses: 0, pornFreeMasturbation: 0, sex: 0 };
+    if (e.entryType === 'urge') {
+      cur.urges += 1;
+    } else if (isPornRelapse(e)) {
+      cur.relapses += 1;
+    } else if (isPornFreeMasturbation(e)) {
+      cur.pornFreeMasturbation += 1;
+    } else if (e.entryType === 'sex') {
+      cur.sex += 1;
+    }
     bucketMap.set(key, cur);
   }
 
@@ -162,12 +246,19 @@ export function computeFrequencyTrend(
     const m = String(cursor.getUTCMonth() + 1).padStart(2, '0');
     const d = String(cursor.getUTCDate()).padStart(2, '0');
     const key = `${y}-${m}-${d}`;
-    const counts = bucketMap.get(key) ?? { urges: 0, relapses: 0 };
+    const counts = bucketMap.get(key) ?? {
+      urges: 0,
+      relapses: 0,
+      pornFreeMasturbation: 0,
+      sex: 0,
+    };
     points.push({
       dateKey: key,
       label: formatDateKeyLabel(key),
       urges: counts.urges,
       relapses: counts.relapses,
+      pornFreeMasturbation: counts.pornFreeMasturbation,
+      sex: counts.sex,
       total: counts.urges + counts.relapses,
       rollingAvg7d: 0,
     });
@@ -190,9 +281,66 @@ export function computeFrequencyTrend(
 }
 
 /**
+ * Computes daily average energy, baseline horniness (excluding `sex`), and
+ * sex enjoyment (`horniness` on `sex` entries) across the selected range.
+ */
+export function computeStateTrend(
+  startedAt: number,
+  entries: ReadonlyArray<LogEntry>,
+  range: TimeRangeKey,
+  nowMs: number = Date.now(),
+  displayTz?: string,
+): StateTrendPoint[] {
+  const filtered = filterEntriesInRange(entries, range, startedAt, nowMs);
+
+  const buckets = new Map<
+    string,
+    { eSum: number; eCnt: number; hSum: number; hCnt: number; sSum: number; sCnt: number }
+  >();
+
+  for (const e of filtered) {
+    const hasEnergy = e.energy !== null;
+    const hasHorniness = e.horniness !== null;
+    if (!hasEnergy && !hasHorniness) continue;
+
+    const key = toLocalDateKey(e.occurredAt, e.occurredTz || displayTz);
+    const cur = buckets.get(key) ?? { eSum: 0, eCnt: 0, hSum: 0, hCnt: 0, sSum: 0, sCnt: 0 };
+    if (e.energy !== null) {
+      cur.eSum += e.energy;
+      cur.eCnt += 1;
+    }
+    if (e.horniness !== null) {
+      if (e.entryType === 'sex') {
+        cur.sSum += e.horniness;
+        cur.sCnt += 1;
+      } else {
+        cur.hSum += e.horniness;
+        cur.hCnt += 1;
+      }
+    }
+    buckets.set(key, cur);
+  }
+
+  if (buckets.size === 0) return [];
+
+  const keys = Array.from(buckets.keys()).sort();
+  return keys.map((key) => {
+    const b = buckets.get(key)!;
+    return {
+      dateKey: key,
+      label: formatDateKeyLabel(key),
+      avgEnergy: b.eCnt > 0 ? Number((b.eSum / b.eCnt).toFixed(2)) : null,
+      avgHorniness: b.hCnt > 0 ? Number((b.hSum / b.hCnt).toFixed(2)) : null,
+      avgSexEnjoyment: b.sCnt > 0 ? Number((b.sSum / b.sCnt).toFixed(2)) : null,
+    };
+  });
+}
+
+/**
  * Urge-to-Relapse Conversion Rate by Tag grouped by tag category (Spec §2.5).
  * Formula: relapses / (urges + relapses) in [0, 1].
- * Preserves soft-deleted tags/categories that appear in historical entries.
+ * Scoped strictly to urges and porn relapses (`isPornRelapse`) so context entries
+ * never skew trigger conversion rates.
  */
 export function computeConversionByCategory(
   entries: ReadonlyArray<LogEntry>,
@@ -206,11 +354,14 @@ export function computeConversionByCategory(
 
   for (const entry of entries) {
     if (entry.deletedAt !== null) continue;
+    const isUrge = entry.entryType === 'urge';
+    const isRelapse = isPornRelapse(entry);
+    if (!isUrge && !isRelapse) continue;
     // Deduplicate tag IDs per entry just in case
     const uniqueTags = new Set(entry.tagIds);
     for (const tagId of uniqueTags) {
       const cur = countsByTag.get(tagId) ?? { urges: 0, relapses: 0 };
-      if (entry.entryType === 'urge') cur.urges += 1;
+      if (isUrge) cur.urges += 1;
       else cur.relapses += 1;
       countsByTag.set(tagId, cur);
     }
@@ -358,9 +509,12 @@ export function computeWeekdayHourHeatmap(
 
   for (const entry of entries) {
     if (entry.deletedAt !== null) continue;
+    const isUrge = entry.entryType === 'urge';
+    const isRelapse = isPornRelapse(entry);
+    if (!isUrge && !isRelapse) continue;
     const { dayIndex, hour } = resolveWeekdayHourInTz(entry.occurredAt, entry.occurredTz);
     const cell = cells[dayIndex * 24 + hour];
-    if (entry.entryType === 'urge') {
+    if (isUrge) {
       cell.urges += 1;
     } else {
       cell.relapses += 1;

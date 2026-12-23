@@ -6,7 +6,14 @@ import {
   updateTrackerConfig,
 } from '../db/repository';
 import { fromDateTimeLocalValue, getLocalTimezone, toDateTimeLocalValue } from '../domain/time';
-import type { EntryType, LogEntry, Tag, TagCategory } from '../domain/types';
+import {
+  URGE_TARGET_LABELS,
+  type EntryType,
+  type LogEntry,
+  type Tag,
+  type TagCategory,
+  type UrgeTarget,
+} from '../domain/types';
 import { IconAlert, IconTrash } from './Icons';
 import { Modal } from './Modal';
 import { useToast } from './ToastContext';
@@ -14,22 +21,40 @@ import { useToast } from './ToastContext';
 export interface EntryEditorModalProps {
   open: boolean;
   editingEntry: LogEntry | null;
+  initialEntryType?: EntryType;
+  initialSoloPreset?: 'porn' | 'masturbation';
   startedAt: number;
   categories: TagCategory[];
   tags: Tag[];
   onClose: () => void;
 }
 
-const INTENSITY_LEVELS = [1, 2, 3, 4, 5] as const;
+const RATING_LEVELS = [1, 2, 3, 4, 5] as const;
+const DURATION_PRESETS = [5, 15, 30, 60] as const;
+const URGE_TARGETS: readonly UrgeTarget[] = ['porn', 'masturbation', 'both'];
+
+const ENTRY_TYPE_OPTIONS: ReadonlyArray<{ id: EntryType; label: string; activeClass: string }> = [
+  { id: 'urge', label: 'Urge', activeClass: 'bg-urge-soft text-urge' },
+  { id: 'solo', label: 'Solo / Porn', activeClass: 'bg-solo-soft text-solo' },
+  { id: 'sex', label: 'Sex', activeClass: 'bg-sex-soft text-sex' },
+  { id: 'check_in', label: 'Check-in', activeClass: 'bg-checkin-soft text-checkin' },
+];
 
 export function EntryEditorModal(props: EntryEditorModalProps) {
   const toast = useToast();
   const [entryType, setEntryType] = createSignal<EntryType>('urge');
   const [occurredInput, setOccurredInput] = createSignal('');
-  const [intensity, setIntensity] = createSignal<number | null>(null);
+  const [urgeTarget, setUrgeTarget] = createSignal<UrgeTarget | null>(null);
+  const [watchedPorn, setWatchedPorn] = createSignal(false);
+  const [masturbated, setMasturbated] = createSignal(false);
+  const [orgasmed, setOrgasmed] = createSignal<boolean | null>(null);
+  const [durationInput, setDurationInput] = createSignal('');
+  const [energy, setEnergy] = createSignal<number | null>(null);
+  const [horniness, setHorniness] = createSignal<number | null>(null);
   const [selectedTags, setSelectedTags] = createSignal<string[]>([]);
   const [thoughts, setThoughts] = createSignal('');
   const [moveBaselineEarlier, setMoveBaselineEarlier] = createSignal(false);
+  const [soloError, setSoloError] = createSignal<string | null>(null);
   const [saving, setSaving] = createSignal(false);
 
   const activeCategories = createMemo(() =>
@@ -61,28 +86,95 @@ export function EntryEditorModal(props: EntryEditorModalProps) {
   });
 
   createEffect(
-    () => ({ open: props.open, entry: props.editingEntry }),
-    ({ open, entry }) => {
+    () => ({
+      open: props.open,
+      entry: props.editingEntry,
+      initialType: props.initialEntryType,
+      soloPreset: props.initialSoloPreset,
+    }),
+    ({ open, entry, initialType, soloPreset }) => {
       if (!open) return;
       setMoveBaselineEarlier(false);
+      setSoloError(null);
       if (entry) {
         setEntryType(entry.entryType);
         setOccurredInput(toDateTimeLocalValue(entry.occurredAt));
-        setIntensity(entry.intensity);
+        setUrgeTarget(entry.urgeTarget);
+        setWatchedPorn(entry.watchedPorn === true);
+        setMasturbated(entry.masturbated === true);
+        setOrgasmed(entry.orgasmed);
+        setDurationInput(entry.durationMinutes !== null ? String(entry.durationMinutes) : '');
+        setEnergy(entry.energy);
+        setHorniness(entry.horniness);
         setSelectedTags([...entry.tagIds]);
         setThoughts(entry.thoughts ?? '');
       } else {
-        setEntryType('urge');
+        const nextType = initialType ?? 'urge';
+        setEntryType(nextType);
         setOccurredInput(toDateTimeLocalValue(Date.now()));
-        setIntensity(null);
+        setUrgeTarget(null);
+        if (nextType === 'solo') {
+          setWatchedPorn(soloPreset === 'porn');
+          setMasturbated(soloPreset === 'masturbation');
+          setOrgasmed(false);
+        } else {
+          setWatchedPorn(false);
+          setMasturbated(false);
+          setOrgasmed(null);
+        }
+        setDurationInput('');
+        setEnergy(null);
+        setHorniness(null);
         setSelectedTags([]);
         setThoughts('');
       }
     },
   );
 
+  const handleSelectEntryType = (next: EntryType) => {
+    setSoloError(null);
+    setEntryType(next);
+    if (next !== 'urge') setUrgeTarget(null);
+    if (next === 'solo') {
+      if (orgasmed() === null) setOrgasmed(false);
+    } else {
+      setWatchedPorn(false);
+      setMasturbated(false);
+      if (next !== 'sex') setOrgasmed(null);
+    }
+    if (next === 'urge' || next === 'check_in') setDurationInput('');
+  };
+
+  const toggleWatchedPorn = () => {
+    setSoloError(null);
+    setWatchedPorn((prev) => !prev);
+  };
+
+  const toggleMasturbated = () => {
+    setSoloError(null);
+    const next = !masturbated();
+    setMasturbated(next);
+    if (!next) setOrgasmed(false);
+  };
+
+  const toggleSoloOrgasm = () => {
+    const next = orgasmed() !== true;
+    setOrgasmed(next);
+    if (next) {
+      setSoloError(null);
+      setMasturbated(true);
+    }
+  };
+
+  const parsedDuration = createMemo(() => {
+    const raw = durationInput().trim();
+    if (!raw) return null;
+    const n = Number.parseInt(raw, 10);
+    return Number.isFinite(n) && n >= 1 ? n : null;
+  });
+
   const isRelapseBeforeBaseline = createMemo(() => {
-    if (entryType() !== 'relapse') return false;
+    if (entryType() !== 'solo' || !watchedPorn()) return false;
     const ts = fromDateTimeLocalValue(occurredInput());
     return ts < props.startedAt;
   });
@@ -93,9 +185,31 @@ export function EntryEditorModal(props: EntryEditorModalProps) {
     );
   };
 
+  const thoughtsPlaceholder = createMemo(() => {
+    switch (entryType()) {
+      case 'sex':
+        return 'How did it feel? Any context around connection, comfort, or energy?';
+      case 'check_in':
+        return 'Quick note on how you are feeling right now (optional)...';
+      case 'solo':
+        return watchedPorn()
+          ? 'What led to this? What helped or what will you adjust next time?'
+          : 'Optional context or how you felt before and after.';
+      default:
+        return 'What triggered this urge? What helped or what will you do next?';
+    }
+  });
+
   const handleSave = async (e: SubmitEvent) => {
     e.preventDefault();
     if (saving()) return;
+
+    const currentType = entryType();
+    if (currentType === 'solo' && !watchedPorn() && !masturbated()) {
+      setSoloError('Select at least "Watched porn" or "Masturbated".');
+      return;
+    }
+
     setSaving(true);
     try {
       const occurredAt = fromDateTimeLocalValue(occurredInput());
@@ -104,29 +218,46 @@ export function EntryEditorModal(props: EntryEditorModalProps) {
         await updateTrackerConfig({ startedAt: occurredAt });
       }
 
+      const payload = {
+        entryType: currentType,
+        occurredAt,
+        urgeTarget: currentType === 'urge' ? urgeTarget() : null,
+        watchedPorn: currentType === 'solo' ? watchedPorn() : null,
+        masturbated: currentType === 'solo' ? masturbated() : null,
+        orgasmed:
+          currentType === 'solo'
+            ? orgasmed() === true
+            : currentType === 'sex'
+              ? orgasmed()
+              : null,
+        durationMinutes:
+          currentType === 'solo' || currentType === 'sex' ? parsedDuration() : null,
+        energy: energy(),
+        horniness: horniness(),
+        tagIds: selectedTags(),
+        thoughts: thoughts() || null,
+        isComplete: 1 as const,
+      };
+
       if (props.editingEntry) {
-        await updateLogEntry(props.editingEntry.id, {
-          entryType: entryType(),
-          occurredAt,
-          intensity: intensity(),
-          tagIds: selectedTags(),
-          thoughts: thoughts() || null,
-          isComplete: 1,
-        });
+        await updateLogEntry(props.editingEntry.id, payload);
         toast.push({ message: 'Log entry updated' });
       } else {
         await createLogEntry({
-          entryType: entryType(),
-          occurredAt,
+          ...payload,
           occurredTz: getLocalTimezone(),
-          intensity: intensity(),
-          tagIds: selectedTags(),
-          thoughts: thoughts() || null,
-          isComplete: 1,
         });
         toast.push({
           message:
-            entryType() === 'urge' ? 'Logged urge with details' : 'Logged relapse with details',
+            currentType === 'urge'
+              ? 'Logged urge'
+              : currentType === 'sex'
+                ? 'Logged sex'
+                : currentType === 'check_in'
+                  ? 'Saved check-in'
+                  : watchedPorn()
+                    ? 'Logged porn relapse'
+                    : 'Logged masturbation',
         });
       }
       props.onClose();
@@ -143,42 +274,237 @@ export function EntryEditorModal(props: EntryEditorModalProps) {
     props.onClose();
   };
 
+  const renderRatingSelector = (
+    label: string,
+    value: () => number | null,
+    setter: (v: number | null) => void,
+    optionalLabel = '(1–5, optional)',
+  ) => (
+    <div>
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-medium text-ink-muted">
+          {label} <span class="text-ink-faint">{optionalLabel}</span>
+        </span>
+        <Show when={value() !== null}>
+          <button
+            type="button"
+            onClick={() => setter(null)}
+            class="text-xs text-ink-faint hover:text-ink"
+          >
+            Clear
+          </button>
+        </Show>
+      </div>
+      <div class="mt-2 grid grid-cols-5 gap-2">
+        <For each={RATING_LEVELS}>
+          {(lvl) => (
+            <button
+              type="button"
+              onClick={() => setter(value() === lvl ? null : lvl)}
+              class={`rounded-xl border py-2 font-mono text-sm font-semibold tabular-nums transition ${
+                value() === lvl
+                  ? 'border-accent bg-accent-soft text-accent'
+                  : 'border-border bg-surface-subtle text-ink-muted hover:border-border-strong hover:text-ink'
+              }`}
+            >
+              {lvl}
+            </button>
+          )}
+        </For>
+      </div>
+    </div>
+  );
+
+  const renderDurationInput = () => (
+    <div>
+      <label for="entry-duration-input" class="block text-xs font-medium text-ink-muted">
+        Duration in minutes <span class="text-ink-faint">(optional)</span>
+      </label>
+      <div class="mt-1.5 flex flex-wrap items-center gap-2">
+        <input
+          id="entry-duration-input"
+          type="number"
+          min="1"
+          step="1"
+          placeholder="e.g. 20"
+          value={durationInput()}
+          onInput={(e) => setDurationInput(e.currentTarget.value)}
+          class="w-28 rounded-xl border border-border bg-surface-subtle px-3 py-1.5 font-mono text-sm text-ink tabular-nums placeholder:text-ink-faint focus:border-accent focus:outline-none"
+        />
+        <div class="flex flex-wrap gap-1.5">
+          <For each={DURATION_PRESETS}>
+            {(mins) => (
+              <button
+                type="button"
+                onClick={() =>
+                  setDurationInput((prev) => (prev === String(mins) ? '' : String(mins)))
+                }
+                class={`rounded-lg border px-2.5 py-1.5 font-mono text-xs font-medium tabular-nums transition ${
+                  parsedDuration() === mins
+                    ? 'border-accent bg-accent-soft text-accent'
+                    : 'border-border bg-surface-subtle text-ink-muted hover:text-ink'
+                }`}
+              >
+                {mins}m
+              </button>
+            )}
+          </For>
+        </div>
+      </div>
+    </div>
+  );
+
   return (
     <Modal
       open={props.open}
       title={props.editingEntry ? 'Complete / edit log' : 'Log entry'}
-      subtitle="Saving marks this entry complete — all reflection fields are optional."
+      subtitle="Saving marks this entry complete — all context fields are optional."
       onClose={props.onClose}
       maxWidthClass="sm:max-w-xl"
     >
       <form onSubmit={handleSave} class="space-y-5">
         <div>
           <span class="block text-xs font-medium text-ink-muted">Type</span>
-          <div class="mt-1.5 grid grid-cols-2 gap-1.5 rounded-xl border border-border bg-surface-subtle p-1">
-            <button
-              type="button"
-              onClick={() => setEntryType('urge')}
-              class={`rounded-lg py-2 text-xs font-semibold transition ${
-                entryType() === 'urge'
-                  ? 'bg-urge-soft text-urge'
-                  : 'text-ink-muted hover:text-ink'
-              }`}
-            >
-              Urge
-            </button>
-            <button
-              type="button"
-              onClick={() => setEntryType('relapse')}
-              class={`rounded-lg py-2 text-xs font-semibold transition ${
-                entryType() === 'relapse'
-                  ? 'bg-relapse-soft text-relapse'
-                  : 'text-ink-muted hover:text-ink'
-              }`}
-            >
-              Relapse
-            </button>
+          <div class="mt-1.5 grid grid-cols-4 gap-1 rounded-xl border border-border bg-surface-subtle p-1">
+            <For each={ENTRY_TYPE_OPTIONS}>
+              {(opt) => (
+                <button
+                  type="button"
+                  onClick={() => handleSelectEntryType(opt.id)}
+                  class={`rounded-lg py-2 text-xs font-semibold transition ${
+                    entryType() === opt.id ? opt.activeClass : 'text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              )}
+            </For>
           </div>
         </div>
+
+        {/* Check-in highlights Energy & Horniness up front */}
+        <Show when={entryType() === 'check_in'}>
+          <div class="space-y-4">
+            {renderRatingSelector('Energy', energy, setEnergy)}
+            {renderRatingSelector('Horniness', horniness, setHorniness)}
+          </div>
+        </Show>
+
+        {/* Urge-specific controls */}
+        <Show when={entryType() === 'urge'}>
+          <div>
+            <span class="block text-xs font-medium text-ink-muted">
+              Urge for <span class="text-ink-faint">(optional)</span>
+            </span>
+            <div class="mt-1.5 grid grid-cols-3 gap-1.5">
+              <For each={URGE_TARGETS}>
+                {(target) => (
+                  <button
+                    type="button"
+                    onClick={() => setUrgeTarget((prev) => (prev === target ? null : target))}
+                    class={`rounded-xl border px-2.5 py-2 text-xs font-medium transition ${
+                      urgeTarget() === target
+                        ? 'border-urge bg-urge-soft text-urge'
+                        : 'border-border bg-surface-subtle text-ink-muted hover:border-border-strong hover:text-ink'
+                    }`}
+                  >
+                    {URGE_TARGET_LABELS[target]}
+                  </button>
+                )}
+              </For>
+            </div>
+          </div>
+        </Show>
+
+        {/* Solo / Porn symmetric flags */}
+        <Show when={entryType() === 'solo'}>
+          <div class="space-y-4">
+            <div>
+              <span class="block text-xs font-medium text-ink-muted">What happened</span>
+              <div class="mt-1.5 grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={toggleWatchedPorn}
+                  class={`rounded-xl border px-2.5 py-2.5 text-xs font-semibold transition ${
+                    watchedPorn()
+                      ? 'border-relapse bg-relapse-soft text-relapse'
+                      : 'border-border bg-surface-subtle text-ink-muted hover:border-border-strong hover:text-ink'
+                  }`}
+                >
+                  {watchedPorn() ? '✓ ' : ''}Watched porn
+                </button>
+                <button
+                  type="button"
+                  onClick={toggleMasturbated}
+                  class={`rounded-xl border px-2.5 py-2.5 text-xs font-semibold transition ${
+                    masturbated()
+                      ? 'border-solo bg-solo-soft text-solo'
+                      : 'border-border bg-surface-subtle text-ink-muted hover:border-border-strong hover:text-ink'
+                  }`}
+                >
+                  {masturbated() ? '✓ ' : ''}Masturbated
+                </button>
+                <button
+                  type="button"
+                  onClick={toggleSoloOrgasm}
+                  class={`rounded-xl border px-2.5 py-2.5 text-xs font-semibold transition ${
+                    orgasmed() === true
+                      ? 'border-accent bg-accent-soft text-accent'
+                      : 'border-border bg-surface-subtle text-ink-muted hover:border-border-strong hover:text-ink'
+                  }`}
+                >
+                  {orgasmed() === true ? '✓ ' : ''}Orgasm
+                </button>
+              </div>
+              <Show when={soloError()}>
+                <p class="mt-1.5 text-xs text-relapse">{soloError()}</p>
+              </Show>
+              <Show when={watchedPorn()}>
+                <p class="mt-1.5 text-xs text-relapse/90">
+                  Entries with &ldquo;Watched porn&rdquo; reset your porn-free streak.
+                </p>
+              </Show>
+            </div>
+            {renderDurationInput()}
+          </div>
+        </Show>
+
+        {/* Sex-specific controls */}
+        <Show when={entryType() === 'sex'}>
+          <div class="space-y-4">
+            {renderRatingSelector('Enjoyment / Horniness', horniness, setHorniness)}
+            <div>
+              <span class="block text-xs font-medium text-ink-muted">
+                Orgasm <span class="text-ink-faint">(optional)</span>
+              </span>
+              <div class="mt-1.5 grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setOrgasmed((prev) => (prev === true ? null : true))}
+                  class={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                    orgasmed() === true
+                      ? 'border-sex bg-sex-soft text-sex'
+                      : 'border-border bg-surface-subtle text-ink-muted hover:border-border-strong hover:text-ink'
+                  }`}
+                >
+                  Yes
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOrgasmed((prev) => (prev === false ? null : false))}
+                  class={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                    orgasmed() === false
+                      ? 'border-border-strong bg-surface-raised text-ink'
+                      : 'border-border bg-surface-subtle text-ink-muted hover:border-border-strong hover:text-ink'
+                  }`}
+                >
+                  No
+                </button>
+              </div>
+            </div>
+            {renderDurationInput()}
+          </div>
+        </Show>
 
         <div>
           <label for="entry-when-input" class="block text-xs font-medium text-ink-muted">
@@ -201,7 +527,7 @@ export function EntryEditorModal(props: EntryEditorModalProps) {
               <IconAlert size={15} class="mt-0.5 shrink-0 text-urge" />
               <div class="space-y-1.5">
                 <p>
-                  This timestamp is earlier than your recovery start date, so it won't affect
+                  This timestamp is earlier than your recovery start date, so it won&apos;t affect
                   streak calculations unless you move the baseline back.
                 </p>
                 <label class="inline-flex cursor-pointer items-center gap-2 font-medium text-ink">
@@ -218,40 +544,17 @@ export function EntryEditorModal(props: EntryEditorModalProps) {
           </Show>
         </div>
 
-        <div>
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-medium text-ink-muted">
-              Intensity <span class="text-ink-faint">(1–5, optional)</span>
-            </span>
-            <Show when={intensity() !== null}>
-              <button
-                type="button"
-                onClick={() => setIntensity(null)}
-                class="text-xs text-ink-faint hover:text-ink"
-              >
-                Clear
-              </button>
+        {/* Context ratings for non-check-in entries */}
+        <Show when={entryType() !== 'check_in'}>
+          <div class="space-y-4">
+            <Show when={entryType() !== 'sex'}>
+              {renderRatingSelector('Horniness', horniness, setHorniness)}
             </Show>
+            {renderRatingSelector('Energy', energy, setEnergy)}
           </div>
-          <div class="mt-2 grid grid-cols-5 gap-2">
-            <For each={INTENSITY_LEVELS}>
-              {(lvl) => (
-                <button
-                  type="button"
-                  onClick={() => setIntensity((prev) => (prev === lvl ? null : lvl))}
-                  class={`rounded-xl border py-2 font-mono text-sm font-semibold tabular-nums transition ${
-                    intensity() === lvl
-                      ? 'border-accent bg-accent-soft text-accent'
-                      : 'border-border bg-surface-subtle text-ink-muted hover:border-border-strong hover:text-ink'
-                  }`}
-                >
-                  {lvl}
-                </button>
-              )}
-            </For>
-          </div>
-        </div>
+        </Show>
 
+        {/* Tags are selectable on all entry types (including Mood) */}
         <div class="space-y-3">
           <span class="block text-xs font-medium text-ink-muted">Tags</span>
           <Show
@@ -331,7 +634,7 @@ export function EntryEditorModal(props: EntryEditorModalProps) {
           <textarea
             id="entry-thoughts-input"
             rows={4}
-            placeholder="What triggered this moment? What helped or what will you do differently next time?"
+            placeholder={thoughtsPlaceholder()}
             value={thoughts()}
             onInput={(e) => setThoughts(e.currentTarget.value)}
             class="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle px-3.5 py-2.5 text-sm leading-relaxed text-ink placeholder:text-ink-faint focus:border-accent focus:outline-none"

@@ -2,16 +2,26 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
 /// Supported sync protocol version expected in `X-Sync-Protocol`.
-pub const SYNC_PROTOCOL_VERSION: u32 = 1;
+pub const SYNC_PROTOCOL_VERSION: u32 = 2;
 
 /// Current JSON export envelope version.
-pub const EXPORT_SCHEMA_VERSION: u32 = 1;
+pub const EXPORT_SCHEMA_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum EntryType {
     Urge,
-    Relapse,
+    Solo,
+    Sex,
+    CheckIn,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum UrgeTarget {
+    Porn,
+    Masturbation,
+    Both,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -62,13 +72,31 @@ pub struct LogEntryDto {
     /// Client-generated UUIDv7.
     pub id: String,
     pub entry_type: EntryType,
-    /// UTC epoch milliseconds when the urge or relapse occurred.
+    /// UTC epoch milliseconds when the event occurred.
     pub occurred_at: i64,
     /// Local IANA timezone identifier, e.g. "Europe/Rome".
     pub occurred_tz: String,
-    /// Optional 1..=5 intensity rating.
+    /// Optional urge target (applicable to `urge` entries).
     #[serde(default)]
-    pub intensity: Option<i32>,
+    pub urge_target: Option<UrgeTarget>,
+    /// Whether porn was watched (on `solo` entries; `true` resets the porn-free streak).
+    #[serde(default)]
+    pub watched_porn: Option<bool>,
+    /// Whether masturbation occurred (on `solo` entries).
+    #[serde(default)]
+    pub masturbated: Option<bool>,
+    /// Whether orgasm occurred (on `solo` or `sex` entries).
+    #[serde(default)]
+    pub orgasmed: Option<bool>,
+    /// Optional session duration in minutes (>= 1).
+    #[serde(default)]
+    pub duration_minutes: Option<i32>,
+    /// Optional 1..=5 energy rating.
+    #[serde(default)]
+    pub energy: Option<i32>,
+    /// Optional 1..=5 horniness / enjoyment rating (labeled Enjoyment on `sex`).
+    #[serde(default)]
+    pub horniness: Option<i32>,
     /// Tag UUIDv7 identifiers associated with this entry.
     #[serde(default)]
     pub tag_ids: Vec<String>,

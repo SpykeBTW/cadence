@@ -86,7 +86,13 @@ describe('Dexie sync engine', () => {
           entry_type: 'urge',
           occurred_at: 2000,
           occurred_tz: 'UTC',
-          intensity: 3,
+          urge_target: 'porn',
+          watched_porn: null,
+          masturbated: null,
+          orgasmed: null,
+          duration_minutes: null,
+          energy: 3,
+          horniness: 4,
           tag_ids: [],
           thoughts: 'Remote note',
           is_complete: true,
@@ -126,7 +132,11 @@ describe('Dexie sync engine', () => {
     expect(await testDb.outbox.toArray()).toHaveLength(0);
     expect((await testDb.meta.get('lastServerSeq'))?.value).toBe(11);
     expect((await testDb.tagCategories.get('cat-remote-1'))?.name).toBe('Remote 1');
-    expect((await testDb.logEntries.get('entry-remote-1'))?.thoughts).toBe('Remote note');
+    const remoteEntry = await testDb.logEntries.get('entry-remote-1');
+    expect(remoteEntry?.thoughts).toBe('Remote note');
+    expect(remoteEntry?.urgeTarget).toBe('porn');
+    expect(remoteEntry?.energy).toBe(3);
+    expect(remoteEntry?.horniness).toBe(4);
   });
 
   it('preserves in-flight outbox edits made while pushSync is awaiting', async () => {
@@ -179,7 +189,13 @@ describe('Dexie sync engine', () => {
               entry_type: 'urge' as const,
               occurred_at: entry.occurredAt,
               occurred_tz: entry.occurredTz,
-              intensity: 4,
+              urge_target: 'both' as const,
+              watched_porn: null,
+              masturbated: null,
+              orgasmed: null,
+              duration_minutes: null,
+              energy: 2,
+              horniness: 4,
               tag_ids: [],
               thoughts: 'Newer server reflection',
               is_complete: true,

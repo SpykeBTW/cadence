@@ -242,7 +242,7 @@ export function SettingsPage(props: SettingsPageProps) {
     URL.revokeObjectURL(url);
     toast.push({
       message: 'Exported JSON backup',
-      detail: 'Includes all active records and soft-delete tombstones (schema v1).',
+      detail: 'Includes all active records and soft-delete tombstones (schema v2).',
     });
   };
 
@@ -356,8 +356,8 @@ export function SettingsPage(props: SettingsPageProps) {
           <div>
             <h2 class="text-base font-semibold text-ink">JSON Export &amp; Import</h2>
             <p class="mt-0.5 text-xs text-ink-muted">
-              Full schema v1 backup including soft-delete tombstones so sync history remains
-              lossless.
+              Full schema v2 backup (v1 imports supported) including soft-delete tombstones so
+              sync history remains lossless.
             </p>
           </div>
           <button

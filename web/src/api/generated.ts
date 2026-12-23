@@ -137,7 +137,7 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /** @enum {string} */
-        EntryType: "urge" | "relapse";
+        EntryType: "urge" | "solo" | "sex" | "check_in";
         ErrorResponse: {
             error: string;
             message: string;
@@ -162,29 +162,46 @@ export interface components {
             created_at: number;
             /** Format: int64 */
             deleted_at?: number | null;
-            entry_type: components["schemas"]["EntryType"];
-            /** @description Client-generated UUIDv7. */
-            id: string;
             /**
              * Format: int32
-             * @description Optional 1..=5 intensity rating.
+             * @description Optional session duration in minutes (>= 1).
              */
-            intensity?: number | null;
+            duration_minutes?: number | null;
+            /**
+             * Format: int32
+             * @description Optional 1..=5 energy rating.
+             */
+            energy?: number | null;
+            entry_type: components["schemas"]["EntryType"];
+            /**
+             * Format: int32
+             * @description Optional 1..=5 horniness / enjoyment rating (labeled Enjoyment on `sex`).
+             */
+            horniness?: number | null;
+            /** @description Client-generated UUIDv7. */
+            id: string;
             /** @description Whether follow-up completion has been performed. */
             is_complete?: boolean;
+            /** @description Whether masturbation occurred (on `solo` entries). */
+            masturbated?: boolean | null;
             /**
              * Format: int64
-             * @description UTC epoch milliseconds when the urge or relapse occurred.
+             * @description UTC epoch milliseconds when the event occurred.
              */
             occurred_at: number;
             /** @description Local IANA timezone identifier, e.g. "Europe/Rome". */
             occurred_tz: string;
+            /** @description Whether orgasm occurred (on `solo` or `sex` entries). */
+            orgasmed?: boolean | null;
             /** Format: int64 */
             server_seq?: number | null;
             /** @description Tag UUIDv7 identifiers associated with this entry. */
             tag_ids?: string[];
             /** @description Optional qualitative reflection text/markdown. */
             thoughts?: string | null;
+            urge_target?: null | components["schemas"]["UrgeTarget"];
+            /** @description Whether porn was watched (on `solo` entries; `true` resets the porn-free streak). */
+            watched_porn?: boolean | null;
         };
         LoginRequest: {
             device_name: string;
@@ -284,6 +301,8 @@ export interface components {
              */
             started_at: number;
         };
+        /** @enum {string} */
+        UrgeTarget: "porn" | "masturbation" | "both";
     };
     responses: never;
     parameters: never;

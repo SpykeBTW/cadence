@@ -1,7 +1,7 @@
 import { Show, createMemo } from 'solid-js';
 import { computeStreaks, formatDurationCompact } from '../domain/streaks';
 import { formatDateShort } from '../domain/time';
-import { DAY_MS, type LogEntry, type TrackerConfig } from '../domain/types';
+import { DAY_MS, isPornRelapse, type LogEntry, type TrackerConfig } from '../domain/types';
 import { IconBarChart, IconEdit, IconInbox } from '../components/Icons';
 
 export interface StreakPageProps {
@@ -12,6 +12,7 @@ export interface StreakPageProps {
   onEditBaseline: () => void;
   onQuickUrge: () => void;
   onQuickRelapse: (currentStreakMs: number) => void;
+  onQuickContext: (preset: 'check_in' | 'masturbation' | 'sex') => void;
   onOpenAnalytics: () => void;
   onOpenInbox: () => void;
 }
@@ -34,7 +35,7 @@ export function StreakPage(props: StreakPageProps) {
     for (const e of activeEntries()) {
       if (e.occurredAt < cutoff) continue;
       if (e.entryType === 'urge') urges += 1;
-      else relapses += 1;
+      else if (isPornRelapse(e)) relapses += 1;
     }
     return { urges, relapses };
   });
@@ -125,7 +126,34 @@ export function StreakPage(props: StreakPageProps) {
             onClick={() => props.onQuickRelapse(streak().currentMs)}
             class="rounded-xl border border-relapse/25 bg-relapse-soft/70 px-4 py-3 text-sm font-semibold text-relapse transition hover:bg-relapse-soft active:scale-[0.99]"
           >
-            Log Relapse
+            Log Porn
+          </button>
+        </div>
+
+        <div class="mt-3 grid grid-cols-3 gap-2">
+          <button
+            type="button"
+            id="quick-checkin-btn"
+            onClick={() => props.onQuickContext('check_in')}
+            class="rounded-xl border border-border bg-surface-subtle px-3 py-2 text-xs font-medium text-ink-muted transition hover:border-checkin/40 hover:bg-checkin-soft/60 hover:text-checkin"
+          >
+            Check-in
+          </button>
+          <button
+            type="button"
+            id="quick-masturbation-btn"
+            onClick={() => props.onQuickContext('masturbation')}
+            class="rounded-xl border border-border bg-surface-subtle px-3 py-2 text-xs font-medium text-ink-muted transition hover:border-solo/40 hover:bg-solo-soft/60 hover:text-solo"
+          >
+            Masturbation
+          </button>
+          <button
+            type="button"
+            id="quick-sex-btn"
+            onClick={() => props.onQuickContext('sex')}
+            class="rounded-xl border border-border bg-surface-subtle px-3 py-2 text-xs font-medium text-ink-muted transition hover:border-sex/40 hover:bg-sex-soft/60 hover:text-sex"
+          >
+            Sex
           </button>
         </div>
       </article>
@@ -180,7 +208,7 @@ export function StreakPage(props: StreakPageProps) {
                 {props.incompleteCount === 1 ? 'entry' : 'entries'} in Inbox
               </p>
               <p class="text-xs text-ink-muted">
-                Add optional tags, intensity, or notes whenever you're ready.
+                Add optional tags, ratings, or notes whenever you're ready.
               </p>
             </div>
           </div>

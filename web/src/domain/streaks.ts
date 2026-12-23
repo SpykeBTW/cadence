@@ -1,4 +1,4 @@
-import { DAY_MS, HOUR_MS, MINUTE_MS, type LogEntry } from './types';
+import { DAY_MS, HOUR_MS, MINUTE_MS, isPornRelapse, type LogEntry } from './types';
 
 export interface StreakStats {
   currentMs: number;
@@ -18,12 +18,13 @@ export interface DurationParts {
 /**
  * Pure event-sourced porn-free streak derivation (Spec §2.1):
  * - Exact elapsed duration in UTC ms.
+ * - Entries with `isPornRelapse(e)` (`watchedPorn === true`) reset the streak.
  * - Relapses with `occurredAt < startedAt` or `occurredAt > nowMs` are ignored.
- * - Soft-deleted entries and urges are ignored.
+ * - Soft-deleted entries, urges, porn-free masturbation, sex, and check-ins are ignored.
  */
 export function computeStreaks(
   startedAt: number,
-  entries: ReadonlyArray<Pick<LogEntry, 'entryType' | 'occurredAt' | 'deletedAt'>>,
+  entries: ReadonlyArray<Pick<LogEntry, 'watchedPorn' | 'occurredAt' | 'deletedAt'>>,
   nowMs: number = Date.now(),
 ): StreakStats {
   const effectiveEndAt = nowMs;
@@ -42,7 +43,7 @@ export function computeStreaks(
     .filter(
       (e) =>
         e.deletedAt === null &&
-        e.entryType === 'relapse' &&
+        isPornRelapse(e) &&
         e.occurredAt >= startedAt &&
         e.occurredAt <= effectiveEndAt,
     )

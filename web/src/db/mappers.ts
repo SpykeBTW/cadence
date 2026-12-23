@@ -1,5 +1,5 @@
 import type { components } from '../api/generated';
-import type { LogEntry, Tag, TagCategory, TrackerConfig } from '../domain/types';
+import type { EntryType, LogEntry, Tag, TagCategory, TrackerConfig, UrgeTarget } from '../domain/types';
 
 export type TrackerConfigDto = components['schemas']['TrackerConfigDto'];
 export type TagCategoryDto = components['schemas']['TagCategoryDto'];
@@ -83,7 +83,13 @@ export function toLogEntryDto(e: LogEntry): LogEntryDto {
     entry_type: e.entryType,
     occurred_at: e.occurredAt,
     occurred_tz: e.occurredTz,
-    intensity: e.intensity,
+    urge_target: e.urgeTarget,
+    watched_porn: e.watchedPorn,
+    masturbated: e.masturbated,
+    orgasmed: e.orgasmed,
+    duration_minutes: e.durationMinutes,
+    energy: e.energy,
+    horniness: e.horniness,
     tag_ids: [...e.tagIds],
     thoughts: e.thoughts,
     is_complete: e.isComplete === 1,
@@ -100,7 +106,13 @@ export function fromLogEntryDto(dto: LogEntryDto): LogEntry {
     entryType: dto.entry_type,
     occurredAt: dto.occurred_at,
     occurredTz: dto.occurred_tz,
-    intensity: dto.intensity ?? null,
+    urgeTarget: dto.urge_target ?? null,
+    watchedPorn: dto.watched_porn ?? null,
+    masturbated: dto.masturbated ?? null,
+    orgasmed: dto.orgasmed ?? null,
+    durationMinutes: dto.duration_minutes ?? null,
+    energy: dto.energy ?? null,
+    horniness: dto.horniness ?? null,
     tagIds: Array.isArray(dto.tag_ids) ? [...dto.tag_ids] : [],
     thoughts: dto.thoughts ?? null,
     isComplete: dto.is_complete ? 1 : 0,
@@ -108,5 +120,62 @@ export function fromLogEntryDto(dto: LogEntryDto): LogEntry {
     clientUpdatedAt: dto.client_updated_at,
     deletedAt: dto.deleted_at ?? null,
     serverSeq: dto.server_seq ?? null,
+  };
+}
+
+/**
+ * Converts a log entry from either a v2 or legacy v1 export envelope.
+ * Legacy v1 `relapse` entries map losslessly to `solo` with `watchedPorn = true`,
+ * and legacy `intensity` maps to `horniness`.
+ */
+export function fromExportLogEntryDto(raw: Record<string, unknown>): LogEntry {
+  const rawType = raw.entry_type;
+  const isLegacyRelapse = rawType === 'relapse';
+  const entryType: EntryType =
+    rawType === 'solo' || rawType === 'sex' || rawType === 'check_in' || rawType === 'urge'
+      ? rawType
+      : isLegacyRelapse
+        ? 'solo'
+        : 'urge';
+
+  const rawUrgeTarget = raw.urge_target;
+  const urgeTarget: UrgeTarget | null =
+    rawUrgeTarget === 'porn' || rawUrgeTarget === 'masturbation' || rawUrgeTarget === 'both'
+      ? rawUrgeTarget
+      : null;
+
+  const watchedPorn: boolean | null =
+    typeof raw.watched_porn === 'boolean'
+      ? raw.watched_porn
+      : isLegacyRelapse
+        ? true
+        : null;
+
+  const horniness: number | null =
+    typeof raw.horniness === 'number'
+      ? raw.horniness
+      : typeof raw.intensity === 'number'
+        ? raw.intensity
+        : null;
+
+  return {
+    id: String(raw.id),
+    entryType,
+    occurredAt: Number(raw.occurred_at),
+    occurredTz: typeof raw.occurred_tz === 'string' ? raw.occurred_tz : 'UTC',
+    urgeTarget,
+    watchedPorn,
+    masturbated: typeof raw.masturbated === 'boolean' ? raw.masturbated : null,
+    orgasmed: typeof raw.orgasmed === 'boolean' ? raw.orgasmed : null,
+    durationMinutes: typeof raw.duration_minutes === 'number' ? raw.duration_minutes : null,
+    energy: typeof raw.energy === 'number' ? raw.energy : null,
+    horniness,
+    tagIds: Array.isArray(raw.tag_ids) ? (raw.tag_ids as string[]).slice() : [],
+    thoughts: typeof raw.thoughts === 'string' ? raw.thoughts : null,
+    isComplete: raw.is_complete ? 1 : 0,
+    createdAt: Number(raw.created_at),
+    clientUpdatedAt: Number(raw.client_updated_at),
+    deletedAt: typeof raw.deleted_at === 'number' ? raw.deleted_at : null,
+    serverSeq: typeof raw.server_seq === 'number' ? raw.server_seq : null,
   };
 }

@@ -20,7 +20,7 @@
 ### 2.1 Event-Sourced Streaks
 
 * Do **not** store a mutable `current_streak_days` counter.
-* Derive current and longest porn-free streaks dynamically from the singleton `tracker_config.started_at` timestamp and the timestamps of all non-deleted `relapse` events (`deleted_at IS NULL`).
+* Derive current and longest porn-free streaks dynamically from the singleton `tracker_config.started_at` timestamp and the timestamps of all non-deleted porn-relapse events (`deleted_at IS NULL AND watched_porn = 1`, unified via `isPornRelapse(entry)`). Urges, porn-free masturbation, sex, and check-ins never reset the streak.
 * **Exact Elapsed Duration:** Streaks are calculated purely in UTC milliseconds as continuous elapsed duration (formatted e.g. `14d 6h 22m`, live-ticking against `now_ms`).
 * **Boundary Rules:**
   * Relapses with `occurred_at < tracker_config.started_at` are **ignored** for streak math (the UI offers a checkbox prompt to move `started_at` earlier when backfilling before the baseline, without silently mutating `started_at`).
@@ -40,7 +40,17 @@
 
 * Avoid unconstrained free-text fields for trigger dimensions to prevent fragmented chart buckets.
 * Split each log entry into:
-  * **Structured, chartable fields:** `entry_type` (`urge` | `relapse`), `occurred_at`, `intensity` (1–5 scale, nullable), and user-defined tags grouped under customizable **tag categories**.
+  * **Structured, chartable fields:**
+    * `entry_type`: `'urge' | 'solo' | 'sex' | 'check_in'`
+    * `occurred_at`, `occurred_tz`
+    * `urge_target` (`'porn' | 'masturbation' | 'both'`, nullable — on `urge`)
+    * `watched_porn` (boolean/0–1, nullable — on `solo`; `true` resets the porn-free streak)
+    * `masturbated` (boolean/0–1, nullable — on `solo`)
+    * `orgasmed` (boolean/0–1, nullable — on `solo` and `sex`)
+    * `duration_minutes` (integer ≥ 1, nullable — on `solo` and `sex`)
+    * `energy` (1–5 scale, nullable — on any entry)
+    * `horniness` (1–5 scale, nullable — on any entry; labeled **Enjoyment / Horniness** on `sex`)
+    * User-defined tags grouped under customizable **tag categories** (including `Mood`), selectable on all entry types.
   * **Qualitative field:** Optional `thoughts` text/markdown for reflection.
 * **Customizable Tag Categories (All Multi-Select):**
   * Users can create, rename, reorder (`sort_order`), and soft-delete tag categories (e.g., `Mood`, `Trigger`, `Location`, `Device`) and manage tags within each category.
@@ -65,19 +75,20 @@
 
 All analytics are computed directly in the client from IndexedDB (Dexie) across the user's full recovery history, scoped by a time range selector (`30d` | `90d` | `All time`):
 
-1. **Frequency Trend & Rolling Average (Phase 1):** Daily/weekly urge and relapse counts alongside a 7-day rolling average, displayed alongside current and longest streaks so a single relapse does not erase long-term progress visibility.
-2. **Urge-to-Relapse Conversion Rate by Tag (Phase 1 / 2):** Dynamically grouped by any user-defined tag category.
+1. **Frequency Trend & Rolling Average (Phase 1):** Daily/weekly urge and porn-relapse counts alongside a 7-day rolling average (scoped to urges + porn relapses), displayed alongside current and longest streaks so a single relapse does not erase long-term progress visibility. Context events (porn-free masturbation, sex, check-ins) are summarized separately.
+2. **Urge-to-Relapse Conversion Rate by Tag (Phase 1 / 2):** Dynamically grouped by any user-defined tag category and scoped strictly to `urge` and `isPornRelapse(entry)` events.
    * **Formula:** `conversion_rate = relapses / (urges + relapses)` (bounded `0%–100%`, avoiding division-by-zero when a relapse is logged without a prior urge).
    * Display raw counts alongside the percentage (e.g., `25% · 2 relapses / 6 urges`) and visually dim tags with low sample size (`n < 3`) to avoid misleading 1/1 = 100% spikes.
-3. **Day-of-Week × Hour-of-Day Heatmap (Phase 2):** 7×24 grid resolved in each entry's stored `occurred_tz`, surfacing recurring high-risk time windows.
+3. **Day-of-Week × Hour-of-Day Heatmap (Phase 2):** 7×24 grid resolved in each entry's stored `occurred_tz` across urges and porn relapses, surfacing recurring high-risk time windows.
+4. **Energy & Horniness Trend:** Daily averages across check-ins and event ratings, keeping `sex` enjoyment plotted separately from baseline `horniness`.
 
 ### 2.6 Privacy, Discretion & Data Portability
 
 * Neutral PWA name (**Cadence**) and minimal abstract wave/ring icon.
 * No in-app lock screen (relies on OS/device security) and no server-side Web Push infrastructure (in-app incomplete-logs badge only).
 * **Full JSON Export & Import (Phase 1):**
-  * **Export:** Produces a versioned JSON envelope (`{ "schema_version": 1, "exported_at": <utc_ms>, "data": { "tracker_config": {...}|null, "tag_categories": [...], "tags": [...], "log_entries": [...] } }`) containing **all rows including soft-delete tombstones** (`deleted_at != null`) for lossless backups.
-  * **Import:** Validates the payload and lets the user choose between:
+  * **Export:** Produces a versioned JSON envelope (`{ "schema_version": 2, "exported_at": <utc_ms>, "data": { "tracker_config": {...}|null, "tag_categories": [...], "tags": [...], "log_entries": [...] } }`) containing **all rows including soft-delete tombstones** (`deleted_at != null`) for lossless backups.
+  * **Import:** Validates the payload (accepts both `schema_version: 2` and legacy `schema_version: 1`, migrating `relapse` → `solo` + `watched_porn: true` and `intensity` → `horniness`) and lets the user choose between:
     * **Merge (LWW by UUID / singleton config):** Upserts each record if missing locally or if `incoming.client_updated_at >= local.client_updated_at`.
     * **Replace local DB:** Clears the local synced tables and loads the backup snapshot (resets `meta.lastServerSeq = 0`).
   * All imported/winning rows are enqueued into the local `outbox` so restored data propagates to the server once sync is active.
@@ -189,10 +200,16 @@ CREATE INDEX idx_tags_category ON tags(category_id);
 
 CREATE TABLE log_entries (
     id                TEXT PRIMARY KEY,              -- UUIDv7
-    entry_type        TEXT NOT NULL CHECK (entry_type IN ('urge', 'relapse')),
+    entry_type        TEXT NOT NULL CHECK (entry_type IN ('urge', 'solo', 'sex', 'check_in')),
     occurred_at       INTEGER NOT NULL,              -- UTC epoch ms
     occurred_tz       TEXT NOT NULL,                 -- IANA tz, e.g. "Europe/Rome"
-    intensity         INTEGER CHECK (intensity BETWEEN 1 AND 5), -- Nullable for quick-log
+    urge_target       TEXT CHECK (urge_target IN ('porn', 'masturbation', 'both')),
+    watched_porn      INTEGER CHECK (watched_porn IN (0, 1)), -- 1 resets porn-free streak
+    masturbated       INTEGER CHECK (masturbated IN (0, 1)),
+    orgasmed          INTEGER CHECK (orgasmed IN (0, 1)),
+    duration_minutes  INTEGER CHECK (duration_minutes >= 1),
+    energy            INTEGER CHECK (energy BETWEEN 1 AND 5),
+    horniness         INTEGER CHECK (horniness BETWEEN 1 AND 5),
     tag_ids           TEXT NOT NULL DEFAULT '[]',    -- JSON array of tag UUIDv7 strings
     thoughts          TEXT,                          -- Optional reflection text
     is_complete       INTEGER NOT NULL DEFAULT 0 CHECK (is_complete IN (0, 1)),
@@ -203,6 +220,7 @@ CREATE TABLE log_entries (
 );
 CREATE INDEX idx_entries_server_seq ON log_entries(server_seq);
 CREATE INDEX idx_entries_occurred ON log_entries(occurred_at);
+CREATE INDEX idx_entries_type_occurred ON log_entries(entry_type, occurred_at);
 ```
 
 *Note on duplicate tags/categories:* Do not enforce strict `UNIQUE` constraints on `tag_categories(name)` or `tags(category_id, label)` in SQLite, as two offline devices creating the same item independently would break sync pushes. Normalize comparisons by `lowercase(trim(name/label))` in the UI and optionally support merging duplicates later.
@@ -245,7 +263,7 @@ db.version(2).stores({
 
 ### 5.2 Protocol Versioning (`X-Sync-Protocol`) & Schema Evolution
 
-* **Mandatory Header:** All `/api/sync/*` requests must include `X-Sync-Protocol: 1` (integer).
+* **Mandatory Header:** All `/api/sync/*` requests must include `X-Sync-Protocol: 2` (integer).
 * **Mismatch Handling:** Axum middleware checks `X-Sync-Protocol` against the server's supported protocol version and returns `426 Upgrade Required` on mismatch, prompting the client to reload/update before syncing.
 * **Additive Changes First:** Annotate new Rust DTO fields with `#[serde(default)]` and keep them optional so older clients can flush queued outbox mutations without tripping a protocol bump.
 
